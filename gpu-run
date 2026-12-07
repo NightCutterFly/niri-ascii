@@ -194,4 +194,14 @@ else
   fi
 fi
 
+# Spotify (CEF/Chromium): после смены hostname (роутер раздаёт имя по DHCP) старый SingletonLock
+# указывает на «чужой» хост, и клиент молча завершается с кодом 1. Чистим замок, если процесса нет.
+case "$_target_cmd" in
+  spotify|spotify-launcher)
+    if ! pgrep -x spotify >/dev/null 2>&1; then
+      rm -f "$HOME/.cache/spotify/SingletonLock" "$HOME/.cache/spotify/SingletonSocket" "$HOME/.cache/spotify/SingletonCookie" 2>/dev/null
+    fi
+    ;;
+esac
+
 exec "$@"
