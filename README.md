@@ -26,10 +26,9 @@ Built to feel like a cohesive, zero-terminal desktop out of the box — even if 
 | :---: | :---: |
 | ![Displays](screenshots/displays.jpg) | ![Language & Time](screenshots/language-time.jpg) |
 
-<p align="center">
-  <strong>Live Gamepad Monitor &amp; Calibration</strong><br/>
-  <img src="screenshots/gamepads.jpg" alt="Gamepads" width="760" />
-</p>
+| Live Gamepad Monitor & Calibration | Native C ASCII Lockscreen |
+| :---: | :---: |
+| ![Gamepads](screenshots/gamepads.jpg) | ![ASCII Lockscreen](screenshots/lockscreen.jpg) |
 
 ---
 

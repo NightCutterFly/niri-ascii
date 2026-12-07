@@ -814,6 +814,12 @@ EN_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
+_RU_FROM_EN: dict[str, str] = {}
+for _ru, _en in EN_EXACT.items():
+    if _en and _en != _ru:
+        _RU_FROM_EN.setdefault(_en, _ru)
+
+
 def get_ui_lang() -> str:
     try:
         if LANG_CACHE.is_file():
@@ -835,7 +841,19 @@ def tr(text: str, lang: str | None = None) -> str:
         return text
     lg = lang or get_ui_lang()
     if lg == "ru":
-        return text
+        # Обратный перевод: если строка уже была захвачена английской — вернём русский оригинал
+        hit = _RU_FROM_EN.get(text)
+        if hit is not None:
+            return hit
+        out = text
+        for en_d, ru_d in (
+            ("Monday", "Понедельник"), ("Tuesday", "Вторник"), ("Wednesday", "Среда"),
+            ("Thursday", "Четверг"), ("Friday", "Пятница"), ("Saturday", "Суббота"), ("Sunday", "Воскресенье"),
+        ):
+            if out.startswith(en_d + ","):
+                out = ru_d + out[len(en_d):]
+                break
+        return out
     if text in EN_EXACT:
         return EN_EXACT[text]
     for pat, repl in EN_PATTERNS:
@@ -920,10 +938,51 @@ def tr(text: str, lang: str | None = None) -> str:
     return text
 
 
-def translate_widget_tree(widget: Gtk.Widget, lang: str) -> None:
+def _capture_orig(widget: Gtk.Widget) -> None:
+    """
+    Фиксирует исходные строки ВСЕГО поддерева до любого перевода. Иначе внутренние Gtk.Label
+    у Adw-строк запоминали уже английский текст (после set_title родителя), и при возврате на
+    русский язык перезаписывали его обратно английским.
+    """
+    if widget is None:
+        return
+    if getattr(widget, "_orig_i18n", None) is None:
+        orig: dict[str, str] = {}
+        if isinstance(widget, Adw.PreferencesPage):
+            orig["title"] = widget.get_title() or ""
+        if isinstance(widget, Adw.PreferencesGroup):
+            orig["title"] = widget.get_title() or ""
+            orig["desc"] = widget.get_description() or ""
+        if isinstance(widget, Adw.PreferencesRow):
+            orig["title"] = widget.get_title() or ""
+        if isinstance(widget, Adw.ActionRow):
+            orig["sub"] = widget.get_subtitle() or ""
+        if isinstance(widget, Adw.WindowTitle):
+            orig["title"] = widget.get_title() or ""
+            orig["sub"] = widget.get_subtitle() or ""
+        if isinstance(widget, Gtk.Label):
+            orig["label"] = widget.get_label() or ""
+        if isinstance(widget, Gtk.Button):
+            orig["btn_lbl"] = widget.get_label() or ""
+        if isinstance(widget, Gtk.SearchEntry):
+            orig["ph"] = widget.get_placeholder_text() or ""
+        tp = widget.get_tooltip_text()
+        if tp:
+            orig["tip"] = tp
+        widget._orig_i18n = orig
+    child = widget.get_first_child()
+    while child is not None:
+        _capture_orig(child)
+        child = child.get_next_sibling()
+
+
+def translate_widget_tree(widget: Gtk.Widget, lang: str, _top: bool = True) -> None:
     """Рекурсивно переводит живое дерево GTK4/Adwaita виджетов RU <-> EN на лету."""
     if widget is None:
         return
+
+    if _top:
+        _capture_orig(widget)
 
     # Сохраняем исходные русские строки при первом обходе
     orig: dict[str, str] | None = getattr(widget, "_orig_i18n", None)
@@ -1007,7 +1066,7 @@ def translate_widget_tree(widget: Gtk.Widget, lang: str) -> None:
     # Обходим дочерние элементы (включая внутренние списки Adw)
     child = widget.get_first_child()
     while child is not None:
-        translate_widget_tree(child, lang)
+        translate_widget_tree(child, lang, _top=False)
         child = child.get_next_sibling()
 
 
