@@ -1,0 +1,17 @@
+{
+  "id": "cyber-glass-ascii",
+  "name": "Кибер-стекло (ASCII)",
+  "subtitle": "Парящее стекло со сканлайнами и ASCII-акцентами · Живые спарклайны CPU/GPU, эквалайзер и HUD-Rofi",
+  "badge": "ВЕРХ · CYBER HUD",
+  "bar_edge": "top",
+  "bar_height": 44,
+  "bar_style": "cyber-glass",
+  "sharp_corners": false,
+  "rofi_style": "cyber-hud",
+  "defaults": {
+    "gaps": 14,
+    "radius": 8,
+    "blur_passes": 3,
+    "active_border": true
+  }
+}

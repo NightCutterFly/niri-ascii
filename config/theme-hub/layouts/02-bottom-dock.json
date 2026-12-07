@@ -1,0 +1,16 @@
+{
+  "id": "bottom-dock",
+  "name": "Нижний таскбар (Windows)",
+  "subtitle": "Сплошная непрозрачная панель задач внизу · Питание и «Пуск» слева, часы и трей справа",
+  "badge": "НИЗ · WINDOWS",
+  "bar_edge": "bottom",
+  "bar_height": 44,
+  "bar_style": "dock",
+  "rofi_style": "startmenu",
+  "defaults": {
+    "gaps": 10,
+    "radius": 10,
+    "blur_passes": 2,
+    "active_border": false
+  }
+}

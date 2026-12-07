@@ -1,0 +1,16 @@
+{
+  "id": "zen-island",
+  "name": "Капсулы Dynamic Island",
+  "subtitle": "Три сгруппированных круглых острова · Мягкие углы 18px · Лаунчер в стиле Spotlight",
+  "badge": "ВЕРХ · ОСТРОВА",
+  "bar_edge": "top",
+  "bar_height": 44,
+  "bar_style": "island",
+  "rofi_style": "spotlight",
+  "defaults": {
+    "gaps": 20,
+    "radius": 18,
+    "blur_passes": 4,
+    "active_border": false
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "ascii-crt",
+  "name": "ЭЛТ-терминал (ASCII)",
+  "subtitle": "Терминальные рамки и сканлайны в стиле ASCII-локскрина · Живые спарклайны CPU/GPU, эквалайзер и ЭЛТ-Rofi",
+  "badge": "ВЕРХ · ASCII CRT",
+  "bar_edge": "top",
+  "bar_height": 38,
+  "bar_style": "crt",
+  "sharp_corners": true,
+  "rofi_style": "crt",
+  "defaults": {
+    "gaps": 8,
+    "radius": 0,
+    "blur_passes": 0,
+    "active_border": true
+  }
+}

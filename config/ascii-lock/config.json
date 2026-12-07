@@ -1,0 +1,12 @@
+{
+  "video_dir": "__USER_HOME__/Videos/ASCII",
+  "random": true,
+  "selected": "matrix-rain",
+  "color_mode": "original",
+  "scanlines": true,
+  "last_played": "",
+  "titles": {
+    "matrix-rain": "Цифровой дождь (Код)",
+    "cyber-vortex": "Кибер-вихрь (Портал)"
+  }
+}

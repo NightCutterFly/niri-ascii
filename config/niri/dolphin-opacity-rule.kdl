@@ -1,0 +1,5 @@
+// Правило прозрачности для Niri (~/.config/niri/config.kdl)
+window-rule {
+    match app-id="org.kde.dolphin"
+    opacity 0.85
+}

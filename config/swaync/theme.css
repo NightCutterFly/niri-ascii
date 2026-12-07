@@ -1,0 +1,62 @@
+/* Сгенерировано Theme Hub */
+:root {
+  --cc-bg: rgba(25, 27, 28, 0.76);
+  --noti-border-color: rgba(223, 236, 240, 0.15);
+  --noti-bg: 25, 27, 28;
+  --noti-bg-alpha: 0.76;
+  --noti-bg-darker: rgb(15, 17, 18);
+  --noti-bg-hover: rgb(42, 45, 46);
+  --noti-bg-focus: rgba(42, 45, 46, 0.75);
+  --noti-close-bg: rgba(223, 236, 240, 0.10);
+  --noti-close-bg-hover: rgba(223, 236, 240, 0.18);
+  --text-color: #dfecf0;
+  --text-color-disabled: rgba(223, 236, 240, 0.45);
+  --bg-selected: #8ad8ed;
+  --border-radius: 10px;
+}
+
+@define-color cc-bg rgba(25, 27, 28, 0.76);
+@define-color noti-border-color rgba(223, 236, 240, 0.15);
+@define-color noti-bg rgba(25, 27, 28, 0.76);
+@define-color noti-bg-opaque #191b1c;
+@define-color noti-bg-darker #191b1c;
+@define-color noti-bg-hover #2a2d2e;
+@define-color noti-bg-hover-opaque #2a2d2e;
+@define-color text-color #dfecf0;
+@define-color bg-selected #8ad8ed;
+
+* {
+  font-family: "Noto Sans", "Noto Sans CJK JP", "Noto Color Emoji", sans-serif;
+}
+
+.notification-row .notification-background .notification {
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.notification-row .notification-background .notification:hover {
+  border-color: rgba(138, 216, 237, 0.45);
+}
+
+.notification-row .notification-background .notification .notification-default-action,
+.notification-row .notification-background .notification .notification-action > button,
+.close-button,
+.widget-title > button,
+.widget-buttons-grid flowboxchild > button {
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 150ms ease,
+              border-color 160ms ease;
+}
+
+.control-center,
+.notification-row .notification-background .notification {
+  background-image: repeating-linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.00) 0px,
+    rgba(0, 0, 0, 0.00) 2px,
+    rgba(0, 0, 0, 0.12) 2px,
+    rgba(0, 0, 0, 0.12) 3px
+  );
+  border-left: 3px solid #8ad8ed;
+}

@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Умный запуск приложений и игр с выбором GPU (iGPU / dGPU / auto) и поддержкой
+# принудительного переключения всех процессов из Theme Hub.
+#
+# Использование:
+#   gpu-run [--mode auto|dgpu|igpu] [--strict] -- <команда> [аргументы...]
+#   gpu-run <команда> [аргументы...]
+set -u
+
+STATE="$HOME/.config/theme-hub/gpu-state.json"
+MODE=""
+STRICT=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --mode)
+      MODE="${2:-auto}"
+      shift 2
+      ;;
+    --strict)
+      STRICT=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+[[ $# -gt 0 ]] || exit 1
+
+FORCE_ALL="none"
+DEFAULT_MODE="auto"
+if [[ -f "$STATE" ]]; then
+  if command -v jq >/dev/null 2>&1; then
+    FORCE_ALL="$(jq -r '.force_all // "none"' "$STATE" 2>/dev/null || echo none)"
+    DEFAULT_MODE="$(jq -r '.default_mode // "auto"' "$STATE" 2>/dev/null || echo auto)"
+  else
+    read -r FORCE_ALL DEFAULT_MODE < <(python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    print(d.get("force_all", "none"), d.get("default_mode", "auto"))
+except Exception:
+    print("none auto")
+' "$STATE" 2>/dev/null || echo "none auto")
+  fi
+fi
+
+MODE="${MODE:-$DEFAULT_MODE}"
+
+dgpu_ready() {
+  [[ -e /dev/nvidia0 ]] && grep -q '^nvidia ' /proc/modules 2>/dev/null
+}
+
+find_pci_id() {
+  local want_vendor="$1" d v dev cls
+  for d in /sys/bus/pci/devices/*; do
+    [[ -r "$d/vendor" && -r "$d/device" && -r "$d/class" ]] || continue
+    v="$(<"$d/vendor")"
+    cls="$(<"$d/class")"
+    if [[ "$v" == "$want_vendor" && "$cls" == 0x03* ]]; then
+      dev="$(<"$d/device")"
+      printf '%s:%s' "${v#0x}" "${dev#0x}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_nv_icd() {
+  for p in /usr/share/vulkan/icd.d/nvidia_icd*.json; do
+    [[ -f "$p" ]] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+
+find_igpu_icd() {
+  for p in /usr/share/vulkan/icd.d/radeon_icd*.json /usr/share/vulkan/icd.d/intel_icd*.json; do
+    [[ -f "$p" ]] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+
+find_mesa_egl() {
+  for p in /usr/share/glvnd/egl_vendor.d/*mesa*.json; do
+    [[ -f "$p" ]] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+
+find_nv_egl() {
+  for p in /usr/share/glvnd/egl_vendor.d/*nvidia*.json; do
+    [[ -f "$p" ]] && { echo "$p"; return 0; }
+  done
+  return 1
+}
+
+# Учитываем принудительный режим force_all (если не передан --strict)
+effective_mode="$MODE"
+if (( STRICT == 0 )); then
+  if [[ "$FORCE_ALL" == "igpu" ]]; then
+    effective_mode="igpu"
+  elif [[ "$FORCE_ALL" == "dgpu" && "$MODE" != "igpu" ]]; then
+    effective_mode="dgpu"
+  fi
+fi
+
+use_dgpu=0
+case "$effective_mode" in
+  igpu)
+    use_dgpu=0
+    ;;
+  dgpu|auto|*)
+    # Если дискретная карта загружена — приоритет на неё; если выгружена — на встройку
+    dgpu_ready && use_dgpu=1
+    ;;
+esac
+
+# Принудительно оставляем Telegram на iGPU под нативным Wayland (для 2-пальцевых свайпов тачпада),
+# но переключаем QRhi на OpenGL + QtWaylandCompositor на linux-dmabuf-v1 (Mesa 26.3+ удалил EGL_WL_bind_wayland_display)
+# и отключаем DMA-BUF рендерер WebKitGTK, чтобы Mini Apps открывались под Wayland.
+_target_cmd=""
+for _arg in "$@"; do
+  case "$_arg" in
+    env|*=*) continue ;;
+    *) _target_cmd="${_arg##*/}"; break ;;
+  esac
+done
+case "$_target_cmd" in
+  Telegram|telegram-desktop)
+    use_dgpu=0
+    unset QT_QPA_PLATFORM GDK_BACKEND
+    export QSG_RHI_BACKEND=opengl
+    export QT_WAYLAND_HARDWARE_INTEGRATION="${QT_WAYLAND_HARDWARE_INTEGRATION:-linux-dmabuf-v1}"
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+    if [[ -f "$HOME/.local/lib/telegram-prefer-webkit41.so" && -e /usr/lib/libwebkit2gtk-4.1.so.0 ]]; then
+      export LD_PRELOAD="$HOME/.local/lib/telegram-prefer-webkit41.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    fi
+    _telegram_force_gl=1
+    ;;
+esac
+
+# Определяем Flatpak (внутри песочницы хостовые пути /usr/share/vulkan/... не нужны)
+is_flatpak=0
+case "${1##*/}" in
+  flatpak) is_flatpak=1 ;;
+esac
+
+if (( use_dgpu == 1 )); then
+  unset DRI_PRIME GSK_RENDERER
+  export __NV_PRIME_RENDER_OFFLOAD=1
+  export __NV_PRIME_RENDER_OFFLOAD_PROVIDER=NVIDIA-G0
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+  export __VK_LAYER_NV_optimus=NVIDIA_only
+  export DXVK_FILTER_DEVICE_NAME="NVIDIA"
+  export VKD3D_FILTER_DEVICE_NAME="NVIDIA"
+  nv_id="$(find_pci_id 0x10de || true)"
+  [[ -n "$nv_id" ]] && export MESA_VK_DEVICE_SELECT="${nv_id}!"
+  if (( is_flatpak == 0 )); then
+    nv_icd="$(find_nv_icd || true)"
+    [[ -n "$nv_icd" ]] && export VK_DRIVER_FILES="$nv_icd" VK_ICD_FILENAMES="$nv_icd"
+    if [[ -z "${GPU_RUN_NO_EGL:-}" ]]; then
+      nv_egl="$(find_nv_egl || true)"
+      [[ -n "$nv_egl" ]] && export __EGL_VENDOR_LIBRARY_FILENAMES="$nv_egl"
+    fi
+  else
+    unset VK_DRIVER_FILES VK_ICD_FILENAMES __EGL_VENDOR_LIBRARY_FILENAMES
+  fi
+else
+  unset DRI_PRIME __NV_PRIME_RENDER_OFFLOAD __NV_PRIME_RENDER_OFFLOAD_PROVIDER __GLX_VENDOR_LIBRARY_NAME __VK_LAYER_NV_optimus DXVK_FILTER_DEVICE_NAME VKD3D_FILTER_DEVICE_NAME
+  if [[ "${_telegram_force_gl:-0}" == "1" ]]; then
+    export GSK_RENDERER=cairo
+  else
+    export GSK_RENDERER=gl
+  fi
+  igpu_id="$(find_pci_id 0x1002 || find_pci_id 0x8086 || true)"
+  [[ -n "$igpu_id" ]] && export MESA_VK_DEVICE_SELECT="${igpu_id}!"
+  if (( is_flatpak == 0 )); then
+    if [[ "${_telegram_force_gl:-0}" == "1" ]]; then
+      export VK_DRIVER_FILES=/dev/null VK_ICD_FILENAMES=/dev/null
+    else
+      igpu_icd="$(find_igpu_icd || true)"
+      [[ -n "$igpu_icd" ]] && export VK_DRIVER_FILES="$igpu_icd" VK_ICD_FILENAMES="$igpu_icd"
+    fi
+    mesa_egl="$(find_mesa_egl || true)"
+    [[ -n "$mesa_egl" ]] && export __EGL_VENDOR_LIBRARY_FILENAMES="$mesa_egl"
+  else
+    unset VK_DRIVER_FILES VK_ICD_FILENAMES __EGL_VENDOR_LIBRARY_FILENAMES
+  fi
+fi
+
+exec "$@"

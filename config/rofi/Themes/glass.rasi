@@ -1,0 +1,63 @@
+/* Сгенерировано Theme Hub — тема Rofi dmenu */
+* {
+    bg:        #191b1cc2;
+    fg:        #dfecf0;
+    dim:       #dfecf08c;
+    sel:       #8ad8ed38;
+    sel-fg:    #8ad8ed;
+    line:      #dfecf024;
+    font:      "Noto Sans 14";
+}
+
+window {
+    background-color: @bg;
+    border: 1px;
+    border-color: @line;
+    border-radius: 12px;
+    width: 560px;
+}
+
+mainbox {
+    padding: 12px;
+    background-color: transparent;
+}
+
+inputbar {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background-color: transparent;
+    text-color: @fg;
+    children: [prompt, entry];
+}
+
+prompt { text-color: @dim; padding: 0 10px 0 0; background-color: transparent; }
+entry  { text-color: @fg; background-color: transparent; }
+
+listview {
+    margin: 10px 0 0 0;
+    scrollbar: false;
+    background-color: transparent;
+}
+
+element {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background-color: transparent;
+    text-color: @fg;
+}
+
+element normal.normal,
+element alternate.normal {
+    background-color: transparent;
+    text-color: @fg;
+}
+
+element selected.normal {
+    background-color: @sel;
+    text-color: @sel-fg;
+}
+
+element-text {
+    background-color: transparent;
+    text-color: inherit;
+}

@@ -1,0 +1,188 @@
+;; Сгенерировано Theme Hub — геометрия окон Eww (макет: cyber-glass-ascii)
+
+(defwindow bar
+  :monitor 0
+  :geometry (geometry
+    :x "0%"
+    :y "0px"
+    :width "100%"
+    :height "44px"
+    :anchor "top center")
+  :stacking "fg"
+  :exclusive true
+  :focusable false
+  (bar_widget))
+
+(defwindow popup-backdrop
+  :monitor 0
+  :geometry (geometry
+    :x "0px"
+    :y "0px"
+    :width "100%"
+    :height "100%"
+    :anchor "top center")
+  :stacking "fg"
+  :exclusive false
+  :focusable false
+  (eventbox
+    :class "popup-backdrop"
+    :onclick "~/.config/eww/scripts/popup-ctl.sh close-all"))
+
+(defwindow calendar
+  :monitor 0
+  :geometry (geometry
+    :x "0px"
+    :y "0px"
+    :width "330px"
+    :height "330px"
+    :anchor "top center")
+  :stacking "overlay"
+  :focusable false
+  (revealer
+    :transition "slidedown"
+    :valign "start"
+    :reveal popup_rev
+    :duration "170ms"
+    (calendar_widget)))
+
+(defwindow media-popup
+  :monitor 0
+  :geometry (geometry
+    :x "490px"
+    :y "0px"
+    :width "380px"
+    :height "330px"
+    :anchor "top left")
+  :stacking "overlay"
+  :focusable false
+  (revealer
+    :transition "slidedown"
+    :valign "start"
+    :reveal popup_rev
+    :duration "170ms"
+    (media_popup_widget)))
+
+(defwindow battery-popup
+  :monitor 0
+  :geometry (geometry
+    :x "190px"
+    :y "0px"
+    :width "350px"
+    :height "380px"
+    :anchor "top right")
+  :stacking "overlay"
+  :focusable false
+  (revealer
+    :transition "slidedown"
+    :valign "start"
+    :reveal popup_rev
+    :duration "170ms"
+    (battery_popup_widget)))
+
+(defwindow power-popup
+  :monitor 0
+  :geometry (geometry
+    :x "10px"
+    :y "0px"
+    :width "275px"
+    :height "392px"
+    :anchor "top right")
+  :stacking "overlay"
+  :focusable true
+  (revealer
+    :transition "slidedown"
+    :valign "start"
+    :reveal popup_rev
+    :duration "170ms"
+    (power_popup_widget)))
+
+(defwindow osd-popup
+  :monitor 0
+  :geometry (geometry
+    :x "0px"
+    :y "64px"
+    :width "306px"
+    :height "54px"
+    :anchor "bottom center")
+  :stacking "overlay"
+  :exclusive false
+  :focusable false
+  (revealer
+    :transition "slideup"
+    :valign "end"
+    :reveal osd_rev
+    :duration "165ms"
+    (eventbox
+      :onhover "~/.config/eww/scripts/osd.sh hover-in"
+      :onhoverlost "~/.config/eww/scripts/osd.sh hover-out"
+      :onscroll "~/.config/eww/scripts/osd.sh scroll ${osd_kind} {}"
+      (box
+        :class {osd_muted == "true" ? "osd-pill is-muted" : "osd-pill"}
+        :orientation "h"
+        :space-evenly false
+        :spacing 10
+        :valign "center"
+        (button
+          :class "osd-icon-btn"
+          :timeout "2s"
+          :onclick "~/.config/eww/scripts/osd.sh toggle ${osd_kind}"
+          (image
+            :class "ico"
+            :path osd_icon
+            :image-width 18
+            :image-height 18))
+        (label
+          :class "osd-ascii"
+          :hexpand true
+          :text {osd_ascii == "" ? "[░░░░░░░░░░]" : osd_ascii})
+        (label
+          :class "osd-text"
+          :text osd_text)))))
+
+(defwindow brightness-input
+  :monitor 0
+  :geometry (geometry
+    :x "128px"
+    :y "0px"
+    :width "232px"
+    :height "122px"
+    :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable true
+  (revealer
+    :transition "slidedown"
+    :valign "start"
+    :reveal popup_rev
+    :duration "165ms"
+    (value_popup_widget
+      :kind "brightness"
+      :title "Яркость"
+      :icon "__USER_HOME__/.config/eww/icons/brightness.svg"
+      :level brightness_level
+      :input_val brightness_input
+      :p1 15 :p2 35 :p3 60 :p4 80 :p5 100)))
+
+(defwindow volume-input
+  :monitor 0
+  :geometry (geometry
+    :x "305px"
+    :y "0px"
+    :width "232px"
+    :height "122px"
+    :anchor "top left")
+  :stacking "overlay"
+  :exclusive false
+  :focusable true
+  (revealer
+    :transition "slidedown"
+    :valign "start"
+    :reveal popup_rev
+    :duration "165ms"
+    (value_popup_widget
+      :kind "volume"
+      :title "Громкость"
+      :icon {volume_muted == "muted" ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
+      :level volume_level
+      :input_val volume_input
+      :p1 0 :p2 25 :p3 50 :p4 75 :p5 100)))

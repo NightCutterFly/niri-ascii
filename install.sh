@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Niri + Eww + Native C ASCII Lock/Greetd + Control Center — Arch Installer
+# ==============================================================================
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKUP_DIR="$HOME/.config-backup-$(date '+%Y%m%d-%H%M%S')"
+
+PACMAN_PACKAGES=(
+  niri xwayland-satellite greetd
+  rofi swaync kitty btop
+  awww wlsunset hypridle hyprlock
+  brightnessctl playerctl pamixer wireplumber pipewire-pulse pavucontrol
+  wl-clipboard cliphist satty wf-recorder slurp grim
+  jq bc socat ffmpeg libnotify
+  python python-gobject python-cairo python-pillow python-numpy gtk4 libadwaita pango
+  gcc pkgconf wayland wayland-protocols libxkbcommon pam
+  shader-slang ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
+  polkit-gnome networkmanager bluez-utils
+  pciutils power-profiles-daemon upower papirus-icon-theme
+  xdg-desktop-portal-gtk xdg-desktop-portal-gnome
+)
+
+AUR_REQUIRED=(eww)
+
+echo "==> [1/6] Checking official Arch Linux packages (pacman)..."
+if command -v pacman >/dev/null 2>&1; then
+  read -rp "Install official packages via pacman? [Y/n] " ans
+  if [[ "${ans:-Y}" =~ ^[Yy]$ ]]; then
+    avail=()
+    skipped=()
+    for p in "${PACMAN_PACKAGES[@]}"; do
+      if pacman -Si "$p" >/dev/null 2>&1; then
+        avail+=("$p")
+      else
+        skipped+=("$p")
+      fi
+    done
+    if [[ "${#skipped[@]}" -gt 0 ]]; then
+      echo "Note: skipped unavailable repo packages: ${skipped[*]}"
+    fi
+    if [[ "${#avail[@]}" -gt 0 ]]; then
+      sudo pacman -S --needed "${avail[@]}" || echo "Warning: some pacman packages failed to install; continuing..."
+    fi
+  fi
+else
+  echo "Warning: pacman not found. Install dependencies manually for your distro."
+fi
+
+echo "==> [2/6] Checking AUR packages (eww) & input group (for shake-to-find cursor)..."
+AUR_HELPER=""
+for h in paru yay pikaur; do
+  if command -v "$h" >/dev/null 2>&1; then
+    AUR_HELPER="$h"
+    break
+  fi
+done
+
+if [[ -n "$AUR_HELPER" ]]; then
+  if ! command -v eww >/dev/null 2>&1 || ! command -v mpvpaper >/dev/null 2>&1; then
+    read -rp "Install AUR packages (eww panel + optional mpvpaper video wallpapers) via $AUR_HELPER? [Y/n] " aur_ans
+    if [[ "${aur_ans:-Y}" =~ ^[Yy]$ ]]; then
+      if ! command -v eww >/dev/null 2>&1; then
+        "$AUR_HELPER" -S --needed eww || echo "Warning: failed to install AUR package 'eww' (needed for top/bottom bar)."
+      fi
+      if ! command -v mpvpaper >/dev/null 2>&1; then
+        "$AUR_HELPER" -S --needed mpvpaper || echo "Note: optional 'mpvpaper' skipped (static/GIF/WebP wallpapers still work via awww)."
+      fi
+    fi
+  fi
+else
+  if ! command -v eww >/dev/null 2>&1; then
+    echo "Warning: no AUR helper (yay/paru) found, and 'eww' is not installed."
+    echo "         Install eww from AUR for the panel:       yay -S eww"
+    echo "         (Optional live video wallpapers:            yay -S mpvpaper)"
+  fi
+fi
+
+INPUT_GROUP_ADDED=0
+if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+  echo "Adding $USER to 'input' group (required for shake-to-find cursor enlargement)..."
+  if sudo usermod -aG input "$USER" 2>/dev/null; then
+    INPUT_GROUP_ADDED=1
+  fi
+fi
+
+echo "==> [3/6] Creating user directories, backing up configs to $BACKUP_DIR & installing dotfiles..."
+mkdir -p \
+  "$BACKUP_DIR" \
+  "$HOME/.config" \
+  "$HOME/.local/share/applications" \
+  "$HOME/.cache/ascii-lock" \
+  "$HOME/.cache/eww" \
+  "$HOME/.cache/theme-hub/wp-thumbs" \
+  "$HOME/Wallpapers" \
+  "$HOME/Pictures/Screenshots" \
+  "$HOME/Videos/ASCII" \
+  "$HOME/Videos/Screencasts"
+
+# Если у пользователя русские XDG-папки (~/Изображения, ~/Видео), создадим подпапки и там
+[[ -d "$HOME/Изображения" ]] && mkdir -p "$HOME/Изображения/Screenshots"
+[[ -d "$HOME/Видео" ]] && mkdir -p "$HOME/Видео/ASCII" "$HOME/Видео/Screencasts"
+for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
+  if [[ -d "$HOME/.config/$d" ]]; then
+    cp -a "$HOME/.config/$d" "$BACKUP_DIR/"
+  fi
+done
+
+for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
+  if [[ -d "$REPO_DIR/config/$d" ]]; then
+    rm -rf "$HOME/.config/$d"
+    cp -a "$REPO_DIR/config/$d" "$HOME/.config/$d"
+  fi
+done
+
+# Replace template __USER_HOME__ placeholder with actual $HOME
+find "$HOME/.config/niri" "$HOME/.config/eww" "$HOME/.config/rofi" \
+     "$HOME/.config/swaync" "$HOME/.config/kitty" "$HOME/.config/theme-hub" \
+     "$HOME/.config/ascii-lock" "$HOME/.config/hypr" \
+     -type f \( -name "*.kdl" -o -name "*.yuck" -o -name "*.scss" -o -name "*.rasi" -o -name "*.css" -o -name "*.py" -o -name "*.sh" -o -name "*.json" -o -name "*.conf" \) \
+     -exec sed -i "s|__USER_HOME__|$HOME|g" {} +
+
+chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
+         "$HOME/.config/theme-hub/apply.py" "$HOME/.config/theme-hub/app.py" \
+         "$HOME/.config/theme-hub/welcome.py" "$HOME/.config/theme-hub/gpu_detect.py" \
+         "$HOME/.config/theme-hub/display-failsafe.py" "$HOME/.config/theme-hub/ps-button-steam.py" \
+         "$HOME/.config/theme-hub/gpu-policy-helper.sh" \
+         "$HOME/.config/theme-hub/launch.sh" "$HOME/.config/theme-hub/wallpaper-ctl.sh" \
+         "$HOME/.config/theme-hub/install-gpu-policy.sh" \
+         "$HOME/.config/theme-hub/install-vpn-helper.sh" \
+         "$HOME/.config/theme-hub/xray-sub-update.py" \
+         "$HOME/.config/theme-hub/fix-dualshock.sh" \
+         "$HOME/.config/theme-hub/ds4-xbox360.py" \
+         "$HOME/.config/theme-hub/gpu-switch-daemon.py" \
+         "$HOME/.config/ascii-lock/build.sh" "$HOME/.config/ascii-lock/lock.sh" \
+         "$HOME/.config/ascii-lock/converter.py" "$HOME/.config/ascii-lock/install-login.sh" \
+         "$HOME/.config/niri/"*.sh "$HOME/.config/niri/"*.py \
+         "$HOME/.config/rofi/scripts/"*.py \
+         "$HOME/.config/rofi/launchers/type-7/launcher.sh" 2>/dev/null || true
+
+if [[ -f "$REPO_DIR/gpu-run" ]]; then
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "$REPO_DIR/gpu-run" "$HOME/.local/bin/gpu-run"
+fi
+if [[ -f "$REPO_DIR/xbox360-run" ]]; then
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "$REPO_DIR/xbox360-run" "$HOME/.local/bin/xbox360-run"
+fi
+
+if [[ -f "$REPO_DIR/theme-hub.desktop" ]]; then
+  sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/theme-hub.desktop" > "$HOME/.local/share/applications/theme-hub.desktop"
+fi
+if [[ -f "$REPO_DIR/niri-welcome.desktop" ]]; then
+  sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/niri-welcome.desktop" > "$HOME/.local/share/applications/niri-welcome.desktop"
+fi
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+
+if [[ -f "$REPO_DIR/telegram-prefer-webkit41.c" ]] && command -v gcc >/dev/null 2>&1; then
+  mkdir -p "$HOME/.local/lib"
+  gcc -shared -fPIC -O2 "$REPO_DIR/telegram-prefer-webkit41.c" -o "$HOME/.local/lib/telegram-prefer-webkit41.so" -ldl 2>/dev/null || true
+fi
+
+echo "==> [4/6] Compiling native C ASCII-Lock engine & procedural animations..."
+if [[ -x "$HOME/.config/ascii-lock/build.sh" ]]; then
+  if command -v gcc >/dev/null 2>&1; then
+    "$HOME/.config/ascii-lock/build.sh" || echo "Warning: ascii-lock build failed (check gcc/wayland-protocols/libxkbcommon)."
+    python3 "$HOME/.config/ascii-lock/converter.py" --build-all || true
+  else
+    echo "Warning: gcc missing; skipping native ascii-lock compilation."
+  fi
+fi
+
+echo "==> [5/6] Applying default theme & validating Niri configuration..."
+python3 "$HOME/.config/theme-hub/apply.py" || true
+
+if command -v niri >/dev/null 2>&1; then
+  val_out="$(niri validate 2>&1 || true)"
+  if ! niri validate >/dev/null 2>&1; then
+    if echo "$val_out" | grep -qiE 'blur|background-effect'; then
+      echo "Note: detected Niri without blur/background-effect support; enabling compatibility mode..."
+      python3 - <<'PY'
+import re
+from pathlib import Path
+
+for name in ("config.kdl", "theme.kdl"):
+    p = Path.home() / ".config" / "niri" / name
+    if not p.is_file():
+        continue
+    txt = p.read_text(encoding="utf-8")
+    txt = re.sub(r"(?m)^[ \t]*(?:blur|background-effect)\s*\{[^}]*\}\s*\n?", "", txt)
+    p.write_text(txt, encoding="utf-8")
+PY
+    fi
+    if ! niri validate >/dev/null 2>&1; then
+      echo "WARNING: 'niri validate' reported an issue:"
+      niri validate || true
+    else
+      echo "Niri config validated (compatibility mode)."
+    fi
+  else
+    echo "Niri config validated: OK."
+  fi
+fi
+
+echo "==> [6/6] Reloading active desktop session & setting up ASCII Greetd login..."
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+  if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
+    _ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
+    [[ -n "$_ns" ]] && export NIRI_SOCKET="$_ns"
+  fi
+  if command -v niri >/dev/null 2>&1 && [[ -n "${NIRI_SOCKET:-}" ]]; then
+    niri msg action load-config-file >/dev/null 2>&1 || true
+  fi
+  if command -v eww >/dev/null 2>&1; then
+    "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
+  fi
+  if command -v swaync >/dev/null 2>&1; then
+    pkill -x swaync 2>/dev/null || true
+    setsid -f swaync >/dev/null 2>&1 </dev/null
+  fi
+  pkill -USR1 kitty 2>/dev/null || true
+  pkill -f "[n]iri/cursor-shake.py" 2>/dev/null || true
+  setsid -f python3 "$HOME/.config/niri/cursor-shake.py" >/dev/null 2>&1 </dev/null
+  if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
+    pgrep -f "wl-paste --type text --watch cliphist store" >/dev/null 2>&1 || setsid -f wl-paste --type text --watch cliphist store </dev/null >/dev/null 2>&1
+    pgrep -f "wl-paste --type image --watch cliphist store" >/dev/null 2>&1 || setsid -f wl-paste --type image --watch cliphist store </dev/null >/dev/null 2>&1
+  fi
+  pkill -f "[t]heme-hub/app.py" 2>/dev/null || true
+  setsid -f python3 "$HOME/.config/theme-hub/app.py" --daemon >/dev/null 2>&1 </dev/null
+  "$HOME/.config/theme-hub/wallpaper-ctl.sh" restore >/dev/null 2>&1 || true
+  setsid -f python3 "$HOME/.config/theme-hub/welcome.py" --autostart >/dev/null 2>&1 </dev/null
+fi
+
+read -rp "Enable ASCII Greetd system login screen (replaces SDDM/GDM on next boot)? [Y/n] " g_ans
+if [[ "${g_ans:-Y}" =~ ^[Yy]$ ]] && [[ -x "$HOME/.config/ascii-lock/install-login.sh" ]]; then
+  sudo "$HOME/.config/ascii-lock/install-login.sh" || echo "Warning: install-login.sh failed."
+fi
+
+echo ""
+echo "================= Installation Summary ================="
+check_bin() {
+  local name="$1" hint="$2"
+  if command -v "$name" >/dev/null 2>&1; then
+    printf "  [OK]      %-16s\n" "$name"
+  else
+    printf "  [MISSING] %-16s -> %s\n" "$name" "$hint"
+  fi
+}
+check_bin niri       "sudo pacman -S niri"
+check_bin eww        "yay -S eww  (AUR, required for panel)"
+check_bin rofi       "sudo pacman -S rofi"
+check_bin swaync     "sudo pacman -S swaync"
+check_bin kitty      "sudo pacman -S kitty"
+check_bin awww       "sudo pacman -S awww"
+check_bin mpvpaper   "yay -S mpvpaper  (optional, for MP4/WebM video wallpapers)"
+if [[ -x "$HOME/.config/ascii-lock/ascii-lock" ]]; then
+  printf "  [OK]      %-16s\n" "ascii-lock"
+else
+  printf "  [MISSING] %-16s -> ~/.config/ascii-lock/build.sh\n" "ascii-lock"
+fi
+if systemctl is-enabled greetd.service >/dev/null 2>&1; then
+  printf "  [OK]      %-16s (active on next reboot)\n" "greetd login"
+else
+  printf "  [INFO]    %-16s -> sudo ~/.config/ascii-lock/install-login.sh\n" "greetd login"
+fi
+if [[ "$INPUT_GROUP_ADDED" -eq 1 ]]; then
+  printf "  [NOTE]    %-16s added to 'input' group — reboot/re-login for cursor enlargement!\n" "cursor-shake"
+else
+  printf "  [OK]      %-16s (group 'input' active)\n" "cursor-shake"
+fi
+echo "========================================================"
+echo "Done! Reboot (recommended for greetd + input group) and press Mod+Alt+T for Control Center."

@@ -1,0 +1,17 @@
+{
+  "id": "rose-pine",
+  "name": "Rosé Pine",
+  "subtitle": "Мягкий бархатный закат и пыльная роза",
+  "bg": "#191724",
+  "bg_alt": "#26233a",
+  "fg": "#e0def4",
+  "accent": "#ebbcba",
+  "accent_fg": "#191724",
+  "warn": "#eb6f92",
+  "ansi": [
+    "#26233a", "#eb6f92", "#31748f", "#f6c177",
+    "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4",
+    "#6e6a86", "#eb6f92", "#31748f", "#f6c177",
+    "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4"
+  ]
+}

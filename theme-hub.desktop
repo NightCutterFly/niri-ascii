@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Оформление системы (Theme Hub)
+GenericName=Theme & Appearance Settings
+Comment=Темы, шрифты, стекло, размытие и отступы для Niri + Eww
+Exec=sh -c 'exec "$HOME/.config/theme-hub/launch.sh"'
+Icon=preferences-desktop-theme
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=theme;appearance;eww;niri;colors;font;темы;оформление;

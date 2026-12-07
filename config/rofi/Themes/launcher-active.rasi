@@ -1,0 +1,116 @@
+configuration {
+    modi:                       "top:~/.config/rofi/scripts/top-apps.py,drun,run,filebrowser,window";
+    show-icons:                 true;
+    icon-theme:                 "PapirusFast";
+    display-top:                "TOP";
+    display-drun:               "APPS";
+    display-run:                "RUN";
+    display-filebrowser:        "FILES";
+    display-window:             "WIN";
+    drun-display-format:        "{name}";
+    drun-use-desktop-cache:     true;
+    drun-reload-desktop-cache:  true;
+    window-format:              "{w} · {c}";
+}
+
+@import "~/.config/rofi/theme-colors.rasi"
+
+window {
+    transparency:     "real";
+    location:         center;
+    anchor:           center;
+    width:            700px;
+    border:           1px;
+    border-color:     @selected;
+    border-radius:    8px;
+    background-color: @bg-glass;
+}
+mainbox {
+    spacing:          12px;
+    padding:          16px 18px;
+    background-color: transparent;
+    children:         [ "inputbar", "mode-switcher", "listview" ];
+}
+inputbar {
+    spacing:          10px;
+    padding:          11px 14px;
+    border:           0px 0px 2px 0px;
+    border-color:     @selected;
+    border-radius:    6px;
+    background-color: @bg-alt-glass;
+    text-color:       @foreground;
+    children:         [ "textbox-prompt-colon", "entry" ];
+}
+textbox-prompt-colon {
+    expand:           false;
+    font:             "JetBrainsMono Nerd Font Bold 11";
+    str:              "▸ HUD ▸";
+    background-color: transparent;
+    text-color:       @selected;
+}
+entry {
+    background-color: transparent;
+    text-color:       @foreground;
+    placeholder:      "Поиск приложений и команд…";
+    placeholder-color:@dim;
+}
+mode-switcher {
+    spacing:          6px;
+    background-color: transparent;
+}
+button {
+    font:             "JetBrainsMono Nerd Font 10";
+    padding:          6px 10px;
+    border:           1px;
+    border-color:     @line;
+    border-radius:    5px;
+    background-color: @bg-alt-glass;
+    text-color:       @dim;
+    cursor:           pointer;
+}
+button selected {
+    border-color:     @selected;
+    background-color: @selected;
+    text-color:       @selected-fg;
+}
+listview {
+    columns:          2;
+    lines:            6;
+    fixed-height:     true;
+    fixed-columns:    true;
+    spacing:          6px;
+    scrollbar:        false;
+    background-color: transparent;
+}
+element {
+    padding:          9px 10px;
+    spacing:          10px;
+    border-radius:    6px;
+    orientation:      horizontal;
+    background-color: transparent;
+    text-color:       @foreground;
+    cursor:           pointer;
+}
+element normal.normal,
+element alternate.normal {
+    background-color: transparent;
+    text-color:       @foreground;
+}
+element normal.active,
+element alternate.active {
+    background-color: transparent;
+    text-color:       @active;
+}
+element selected.normal {
+    background-color: @selected;
+    text-color:       @selected-fg;
+}
+element-icon {
+    size:             28px;
+    background-color: transparent;
+}
+element-text {
+    background-color: transparent;
+    text-color:       inherit;
+    vertical-align:   0.5;
+}

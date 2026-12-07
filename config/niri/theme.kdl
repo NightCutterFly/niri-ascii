@@ -1,0 +1,91 @@
+// Сгенерировано Theme Hub
+layout {
+    gaps 14
+    border {
+        on
+        width 2
+        active-color "#8ad8ed"
+        inactive-color "#dfecf024"
+        urgent-color "#ff7b7b"
+    }
+}
+
+blur {
+    passes 3
+    offset 8
+    noise 0.025
+    saturation 0.85
+}
+
+animations {
+    slowdown 1.0
+    workspace-switch {
+        spring damping-ratio=0.92 stiffness=980 epsilon=0.0001
+    }
+    horizontal-view-movement {
+        spring damping-ratio=0.94 stiffness=980 epsilon=0.0001
+    }
+    window-movement {
+        spring damping-ratio=0.92 stiffness=950 epsilon=0.0001
+    }
+    window-resize {
+        spring damping-ratio=0.94 stiffness=980 epsilon=0.0001
+    }
+    overview-open-close {
+        spring damping-ratio=0.90 stiffness=920 epsilon=0.0001
+    }
+    window-open {
+        duration-ms 220
+        curve "ease-out-expo"
+        custom-shader r"
+            vec4 open_color(vec3 coords_geo, vec3 size_geo) {
+                float p = niri_clamped_progress;
+                float sx = smoothstep(0.0, 0.45, p);
+                float sy = smoothstep(0.20, 1.0, p);
+                vec2 c = vec2(
+                    (coords_geo.x - 0.5) / max(0.008, sx) + 0.5,
+                    (coords_geo.y - 0.5) / max(0.006, sy) + 0.5
+                );
+                if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) {
+                    return vec4(0.0);
+                }
+                vec3 tex = niri_geo_to_tex * vec3(c, 1.0);
+                vec4 col = texture2D(niri_tex, tex.st);
+                float flash = (1.0 - sy) * 0.55;
+                return vec4(col.rgb + vec3(flash * col.a), col.a) * smoothstep(0.0, 0.2, p);
+            }
+        "
+    }
+    window-close {
+        duration-ms 210
+        curve "ease-out-quad"
+        custom-shader r"
+            vec4 close_color(vec3 coords_geo, vec3 size_geo) {
+                float p = niri_clamped_progress;
+                float sy = 1.0 - smoothstep(0.0, 0.62, p);
+                float sx = 1.0 - smoothstep(0.52, 1.0, p);
+                vec2 c = vec2(
+                    (coords_geo.x - 0.5) / max(0.008, sx) + 0.5,
+                    (coords_geo.y - 0.5) / max(0.005, sy) + 0.5
+                );
+                if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) {
+                    return vec4(0.0);
+                }
+                vec3 tex = niri_geo_to_tex * vec3(c, 1.0);
+                vec4 col = texture2D(niri_tex, tex.st);
+                float beam = smoothstep(0.25, 0.65, p) * 0.65;
+                return vec4(col.rgb + vec3(beam * col.a), col.a) * (1.0 - smoothstep(0.82, 1.0, p));
+            }
+        "
+    }
+}
+
+overview {
+    backdrop-color "#191b1c"
+}
+
+window-rule {
+    geometry-corner-radius 8
+    clip-to-geometry true
+    draw-border-with-background false
+}

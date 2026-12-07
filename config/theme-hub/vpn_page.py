@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""
+Раздел «VPN / VPS (Xray)» Центра настроек (Theme Hub):
+  - Живой статус xray.service, проверка реального HTTPS-туннеля (204) и задержка
+  - Патч системного автообновлятора /usr/local/bin/xray-sub-update.py (защита от фейковых узлов)
+  - Системный прокси для приложений (org.gnome.system.proxy) и копирование env-переменных
+  - Импорт своего VPS по ссылке vless:// с проверкой перед заменой + фрагментация TLS ClientHello
+  - Режимы автоподстройки конфигурации VPS (adapt / pinned / manual), подписка и список узлов
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import threading
+import time
+
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk
+
+import system_pages as sp
+
+HOME = Path.home()
+CFG = HOME / ".config"
+LOCAL_UPDATER = CFG / "theme-hub" / "xray-sub-update.py"
+SYS_UPDATER = Path("/usr/local/bin/xray-sub-update.py")
+FIX_SCRIPT = CFG / "theme-hub" / "install-vpn-helper.sh"
+
+SYNC_MODES = [
+    ("adapt", "Умная подстройка (обновлять при смене параметров VPS, резерв только на живой узел)"),
+    ("pinned", "Строго текущий сервер (подстраивать только его адрес/ключи)"),
+    ("manual", "Ручной VPS (не менять конфиг по подписке)"),
+]
+
+
+def _pkexec_script(script: str, timeout: float = 45.0) -> tuple[bool, str]:
+    return sp.run_privileged_script(script, timeout=timeout)
+
+
+def _updater_bin() -> str:
+    return str(SYS_UPDATER if SYS_UPDATER.is_file() else LOCAL_UPDATER)
+
+
+def _needs_system_updater_fix() -> bool:
+    if not FIX_SCRIPT.is_file():
+        return False
+    if not SYS_UPDATER.is_file():
+        return True
+    try:
+        txt = SYS_UPDATER.read_text(encoding="utf-8", errors="ignore")
+        return ("probe_node_via_xray" not in txt) or ("Текущий VPS работает стабильно" not in txt)
+    except OSError:
+        return True
+
+
+def _fetch_status() -> dict:
+    cmd_py = str(LOCAL_UPDATER if LOCAL_UPDATER.is_file() else SYS_UPDATER)
+    rc, out, _ = sp.run_cmd(["python3", cmd_py, "check"], timeout=6.0)
+    if rc == 0 and out:
+        try:
+            d = json.loads(out)
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return {
+        "service_active": False,
+        "timer_active": False,
+        "has_backup": False,
+        "http_port": 10809,
+        "socks_port": 10808,
+        "healthy": False,
+        "latency_ms": None,
+        "current_outbound": None,
+        "status_meta": {},
+        "cached_nodes": [],
+    }
+
+
+def _get_gnome_proxy_enabled() -> bool:
+    if not shutil.which("gsettings"):
+        return False
+    rc, out, _ = sp.run_cmd(["gsettings", "get", "org.gnome.system.proxy", "mode"], timeout=1.5)
+    return rc == 0 and "manual" in out
+
+
+def _set_gnome_proxy_enabled(enable: bool, http_port: int, socks_port: int) -> bool:
+    if not shutil.which("gsettings"):
+        return False
+    if enable:
+        cmds = [
+            ["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"],
+            ["gsettings", "set", "org.gnome.system.proxy", "use-same-proxy", "false"],
+            ["gsettings", "set", "org.gnome.system.proxy.http", "host", "127.0.0.1"],
+            ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(http_port)],
+            ["gsettings", "set", "org.gnome.system.proxy.https", "host", "127.0.0.1"],
+            ["gsettings", "set", "org.gnome.system.proxy.https", "port", str(http_port)],
+            ["gsettings", "set", "org.gnome.system.proxy.socks", "host", "127.0.0.1"],
+            ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(socks_port)],
+            [
+                "gsettings", "set", "org.gnome.system.proxy", "ignore-hosts",
+                "['localhost', '127.0.0.0/8', '::1', '192.168.0.0/16', '10.0.0.0/8']",
+            ],
+        ]
+    else:
+        cmds = [["gsettings", "set", "org.gnome.system.proxy", "mode", "none"]]
+    for c in cmds:
+        sp.run_cmd(c, timeout=2.0)
+    return True
+
+
+def build_vpn_page(win) -> Adw.PreferencesPage:
+    page = Adw.PreferencesPage(title="VPN / VPS (Xray)", icon_name="network-vpn-symbolic")
+    updating_ui = [False]
+    last_ports = [10809, 10808]
+    node_widgets: list[Gtk.Widget] = []
+
+    # 1. Состояние VPN / VPS (Xray)
+    stat_group = Adw.PreferencesGroup(
+        title="Состояние VPN / VPS (Xray)",
+        description="Активный сервер, проверка туннеля и служба Xray",
+    )
+    check_btn = Gtk.Button(label="Проверить связь")
+    stat_group.set_header_suffix(check_btn)
+    page.add(stat_group)
+
+    if _needs_system_updater_fix() or not shutil.which("xray"):
+        fix_title = (
+            "Установить Xray и синхронизатор VPN"
+            if not shutil.which("xray")
+            else "Исправить системный автообновлятор Xray"
+        )
+        fix_row = Adw.ActionRow(
+            title=fix_title,
+            subtitle="Установит Xray, скрипт синхронизации и таймер",
+        )
+        fix_btn = Gtk.Button(label="Установить", valign=Gtk.Align.CENTER)
+        fix_btn.add_css_class("suggested-action")
+        fix_row.add_suffix(fix_btn)
+        stat_group.add(fix_row)
+    else:
+        fix_row = None
+        fix_btn = None
+
+    svc_row = Adw.ActionRow(title="Xray VPN — определение…", subtitle="Проверка состояния и туннеля…")
+    svc_row.set_use_markup(False)
+    restart_btn = Gtk.Button(label="Перезапустить", valign=Gtk.Align.CENTER)
+    restart_btn.add_css_class("suggested-action")
+    toggle_btn = Gtk.Button(label="Остановить", valign=Gtk.Align.CENTER)
+    svc_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+    svc_btns.append(restart_btn)
+    svc_btns.append(toggle_btn)
+    svc_row.add_suffix(svc_btns)
+    stat_group.add(svc_row)
+
+    node_row = Adw.ActionRow(title="Активный VPS-сервер", subtitle="—")
+    node_row.set_use_markup(False)
+    rollback_btn = Gtk.Button(label="Откатить (.bak)", valign=Gtk.Align.CENTER)
+    node_row.add_suffix(rollback_btn)
+    stat_group.add(node_row)
+
+    sync_info_row = Adw.ActionRow(title="Последняя синхронизация", subtitle="—")
+    sync_info_row.set_use_markup(False)
+    stat_group.add(sync_info_row)
+
+    # 2. Системный прокси и порты
+    proxy_group = Adw.PreferencesGroup(
+        title="Системный прокси и локальные порты",
+        description="Прокси для браузеров и локальные порты Xray",
+    )
+    page.add(proxy_group)
+
+    sys_proxy_sw = Adw.SwitchRow(
+        title="Системный прокси (GNOME / Chromium / Firefox)",
+        subtitle="Весь трафик приложений через Xray (10809 / 10808)",
+    )
+    updating_ui[0] = True
+    sys_proxy_sw.set_active(_get_gnome_proxy_enabled())
+    updating_ui[0] = False
+    proxy_group.add(sys_proxy_sw)
+
+    ports_row = Adw.ActionRow(
+        title="Локальные порты Xray",
+        subtitle="HTTP 127.0.0.1:10809 · SOCKS5 127.0.0.1:10808",
+    )
+    ports_row.set_use_markup(False)
+    copy_env_btn = Gtk.Button(label="Копировать env", valign=Gtk.Align.CENTER)
+    ports_row.add_suffix(copy_env_btn)
+    proxy_group.add(ports_row)
+
+    # 3. Свой VPS (vless://) и обход блокировок
+    vps_group = Adw.PreferencesGroup(
+        title="Свой VPS (импорт vless://) и обход блокировок",
+        description="Импорт ключа vless:// с проверкой соединения",
+    )
+    page.add(vps_group)
+
+    vless_entry = Adw.EntryRow(title="Ключ подключения vless://…")
+    apply_vless_btn = Gtk.Button(label="Применить", valign=Gtk.Align.CENTER)
+    apply_vless_btn.add_css_class("suggested-action")
+    vless_entry.add_suffix(apply_vless_btn)
+    vps_group.add(vless_entry)
+
+    frag_sw = Adw.SwitchRow(
+        title="Фрагментация TLS ClientHello (finalmask 10–20)",
+        subtitle="Обход DPI при подключении (Reality / TLS)",
+    )
+    vps_group.add(frag_sw)
+
+    # 4. Автоподстройка конфигурации VPS и подписка
+    sub_group = Adw.PreferencesGroup(
+        title="Автоподстройка конфигурации VPS и подписка",
+        description="Автообновление конфига из подписки",
+    )
+    page.add(sub_group)
+
+    mode_row = Adw.ComboRow(title="Режим работы с конфигурацией VPS")
+    mode_row.set_model(Gtk.StringList.new([lbl for _, lbl in SYNC_MODES]))
+    sub_group.add(mode_row)
+
+    timer_sw = Adw.SwitchRow(
+        title="Автопроверка изменений по таймеру (каждые 4 ч)",
+        subtitle="Периодическая проверка подписки по таймеру",
+    )
+    sub_group.add(timer_sw)
+
+    failover_sw = Adw.SwitchRow(
+        title="Автопереключение при падении текущего узла",
+        subtitle="Только на узел, прошедший реальную проверку HTTPS 204",
+    )
+    sub_group.add(failover_sw)
+
+    sub_url_row = Adw.PasswordEntryRow(title="URL подписки (оставьте пустым, чтобы не менять)") if hasattr(Adw, "PasswordEntryRow") else Adw.EntryRow(title="URL подписки (оставьте пустым, чтобы не менять)")
+    sub_group.add(sub_url_row)
+
+    filter_row = Adw.EntryRow(title="Фильтр локации / имени (например NL, DE)")
+    sub_group.add(filter_row)
+
+    sub_actions_row = Adw.ActionRow(
+        title="Применить политику и проверить сейчас",
+        subtitle="Сохраняет настройки и проверяет подписку",
+    )
+    save_pol_btn = Gtk.Button(label="Сохранить политику", valign=Gtk.Align.CENTER)
+    sync_now_btn = Gtk.Button(label="Подстроить сейчас", valign=Gtk.Align.CENTER)
+    sync_now_btn.add_css_class("suggested-action")
+    sub_btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+    sub_btn_box.append(save_pol_btn)
+    sub_btn_box.append(sync_now_btn)
+    sub_actions_row.add_suffix(sub_btn_box)
+    sub_group.add(sub_actions_row)
+
+    # 5. Узлы из подписки
+    nodes_group = Adw.PreferencesGroup(
+        title="Узлы из подписки (проверенные кэшем)",
+        description="Ручной выбор сервера из подписки",
+    )
+    page.add(nodes_group)
+
+    def _refresh_status(*_):
+        def _w():
+            st = _fetch_status()
+            proxy_on = _get_gnome_proxy_enabled()
+
+            def _ui():
+                updating_ui[0] = True
+                try:
+                    svc_on = bool(st.get("service_active"))
+                    tmr_on = bool(st.get("timer_active"))
+                    healthy = bool(st.get("healthy"))
+                    lat = st.get("latency_ms")
+                    hp = int(st.get("http_port") or 10809)
+                    sp_port = int(st.get("socks_port") or 10808)
+                    last_ports[0], last_ports[1] = hp, sp_port
+
+                    if svc_on and healthy:
+                        lat_s = f" · {lat:.0f} мс" if isinstance(lat, (int, float)) else ""
+                        svc_row.set_title(f"Xray работает [АКТИВЕН{lat_s}]")
+                        svc_row.set_subtitle("HTTPS-туннель проверен · трафик проходит")
+                    elif svc_on:
+                        svc_row.set_title("Xray запущен, но туннель не отвечает")
+                        svc_row.set_subtitle("Нет ответа через локальный прокси — нажмите «Подстроить сейчас» или проверьте VPS")
+                    else:
+                        svc_row.set_title("Xray остановлен")
+                        svc_row.set_subtitle("Служба xray.service не активна")
+
+                    toggle_btn.set_label("Остановить" if svc_on else "Запустить")
+                    rollback_btn.set_sensitive(bool(st.get("has_backup")))
+                    ports_row.set_subtitle(f"HTTP 127.0.0.1:{hp} · SOCKS5 127.0.0.1:{sp_port}")
+                    sys_proxy_sw.set_active(proxy_on)
+
+                    ob = st.get("current_outbound") or {}
+                    cur_addr = ob.get("address") or ""
+                    if cur_addr:
+                        frag_s = "Fragment" if ob.get("fragment") else "без fragment"
+                        sni_s = f" · SNI {ob['sni']}" if ob.get("sni") else ""
+                        node_row.set_title(f"{cur_addr}:{ob.get('port', 443)}")
+                        node_row.set_subtitle(f"{(ob.get('security') or 'none').upper()} · {ob.get('network', 'tcp')} · {frag_s}{sni_s} · {ob.get('uuid_short', '')}")
+                    else:
+                        node_row.set_title("Конфигурация не найдена")
+                        node_row.set_subtitle("/etc/xray/config.json отсутствует")
+
+                    meta = st.get("status_meta") or {}
+                    last_res = meta.get("last_result") or ("Автосинхронизация ещё не запускалась" if not meta else "OK")
+                    ts = meta.get("last_sync_ts")
+                    ts_s = time.strftime("%d.%m %H:%M", time.localtime(ts)) + " · " if isinstance(ts, (int, float)) and ts > 0 else ""
+                    sub_h = f"Подписка: {meta['sub_host']} · " if meta.get("sub_host") else ""
+                    sync_info_row.set_subtitle(f"{ts_s}{sub_h}{last_res}")
+
+                    sm = meta.get("sync_mode") or "adapt"
+                    mode_row.set_selected(next((i for i, (k, _) in enumerate(SYNC_MODES) if k == sm), 0))
+                    timer_sw.set_active(tmr_on)
+                    failover_sw.set_active(bool(meta.get("auto_failover", True)))
+                    frag_sw.set_active(bool(ob.get("fragment", meta.get("keep_fragment", True))))
+                    nf = meta.get("node_filter") or ""
+                    if not filter_row.has_focus():
+                        filter_row.set_text(nf)
+
+                    # Перерисовываем узлы из кэша подписки
+                    for w in node_widgets:
+                        nodes_group.remove(w)
+                    node_widgets.clear()
+                    nodes = st.get("cached_nodes") or []
+                    if not nodes:
+                        empty_r = Adw.ActionRow(
+                            title="Кэш узлов подписки пуст",
+                            subtitle="Нажмите «Подстроить сейчас» для загрузки списка",
+                        )
+                        nodes_group.add(empty_r)
+                        node_widgets.append(empty_r)
+                    else:
+                        for n in nodes:
+                            idx = int(n.get("index", 0))
+                            is_cur = (n.get("address") == cur_addr and int(n.get("port") or 0) == int(ob.get("port") or 0))
+                            title = n.get("canonical_key") or n.get("name") or f"{n.get('address')}:{n.get('port')}"
+                            if is_cur:
+                                title = f"{title}  [АКТИВЕН]"
+                            nr = Adw.ActionRow(
+                                title=title,
+                                subtitle=f"{n.get('address')}:{n.get('port')} · {(n.get('security') or '').upper()} · SNI {n.get('sni') or '—'}",
+                            )
+                            nr.set_use_markup(False)
+                            sel_b = Gtk.Button(label="Выбрать", valign=Gtk.Align.CENTER)
+                            sel_b.set_sensitive(not is_cur)
+                            sel_b.connect("clicked", lambda _b, ni=idx: _run_priv(
+                                f"{shlex.quote(_updater_bin())} select-node {ni}",
+                                "Переключаю сервер Xray…",
+                                "Узел подписки активирован",
+                            ))
+                            nr.add_suffix(sel_b)
+                            nodes_group.add(nr)
+                            node_widgets.append(nr)
+                finally:
+                    updating_ui[0] = False
+                return False
+
+            GLib.idle_add(_ui)
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    def _run_priv(cmd_script: str, start_toast: str, ok_toast: str, on_ok=None, timeout: float = 45.0):
+        win.show_toast(start_toast)
+
+        def _w():
+            ok, msg = _pkexec_script(cmd_script, timeout=timeout)
+
+            def _after():
+                if ok:
+                    win.show_toast(ok_toast)
+                    if on_ok:
+                        on_ok()
+                else:
+                    lines = [ln.strip() for ln in (msg or "").splitlines() if ln.strip()]
+                    short_err = lines[-1] if lines else "отменено"
+                    win.show_toast(f"Ошибка: {short_err[:110]}")
+                _refresh_status()
+                return False
+
+            GLib.idle_add(_after)
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    if fix_btn is not None and fix_row is not None:
+        fix_btn.connect("clicked", lambda *_: _run_priv(
+            f"bash {shlex.quote(str(FIX_SCRIPT))}",
+            "Устанавливаю фикс автообновлятора Xray…",
+            "Автообновлятор Xray исправлен и синхронизирован",
+            on_ok=lambda: fix_row.set_visible(False),
+            timeout=60.0,
+        ))
+
+    check_btn.connect("clicked", lambda *_: (win.show_toast("Проверяю туннель Xray…"), _refresh_status()))
+    restart_btn.connect("clicked", lambda *_: _run_priv(
+        "systemctl restart xray.service",
+        "Перезапускаю xray.service…",
+        "Служба Xray перезапущена",
+    ))
+    toggle_btn.connect("clicked", lambda b: _run_priv(
+        "systemctl stop xray.service" if "Остановить" in (b.get_label() or "") else "systemctl start xray.service",
+        "Переключаю xray.service…",
+        "Состояние Xray обновлено",
+    ))
+    rollback_btn.connect("clicked", lambda *_: _run_priv(
+        f"{shlex.quote(_updater_bin())} rollback",
+        "Откатываю к config.json.bak…",
+        "Выполнен откат к резервной копии",
+    ))
+
+    def _on_proxy_toggle(row, _pspec):
+        if updating_ui[0]:
+            return
+        on = bool(row.get_active())
+        _set_gnome_proxy_enabled(on, last_ports[0], last_ports[1])
+        win.show_toast("Системный прокси включён" if on else "Системный прокси отключён")
+
+    sys_proxy_sw.connect("notify::active", _on_proxy_toggle)
+
+    copy_env_btn.connect("clicked", lambda *_: (
+        Gdk.Display.get_default().get_clipboard().set(
+            f"HTTP_PROXY=http://127.0.0.1:{last_ports[0]} HTTPS_PROXY=http://127.0.0.1:{last_ports[0]} ALL_PROXY=socks5h://127.0.0.1:{last_ports[1]}"
+        ),
+        win.show_toast("Переменные прокси скопированы в буфер"),
+    ))
+
+    def _on_apply_vless(*_):
+        uri = vless_entry.get_text().strip()
+        if not uri.startswith("vless://"):
+            win.show_toast("Вставьте корректную ссылку, начинающуюся с vless://")
+            return
+        had_cfg = Path("/etc/xray/config.json").is_file()
+        pre_cmds = []
+        if not shutil.which("xray"):
+            pre_cmds.append("pacman -S --needed --noconfirm xray")
+        if FIX_SCRIPT.is_file() and _needs_system_updater_fix():
+            pre_cmds.append(f"bash {shlex.quote(str(FIX_SCRIPT))}")
+        else:
+            pre_cmds.append("mkdir -p /etc/xray && chmod 755 /etc/xray")
+        pre_cmds.append(f"python3 {shlex.quote(_updater_bin())} apply-uri {shlex.quote(uri)} --mode manual")
+
+        def _after_apply():
+            vless_entry.set_text("")
+            if not had_cfg and not _get_gnome_proxy_enabled():
+                _set_gnome_proxy_enabled(True, last_ports[0], last_ports[1])
+                win.show_toast("VPS активирован и системный прокси включён")
+
+        _run_priv(
+            "\n".join(pre_cmds),
+            "Проверяю и применяю новый VPS…",
+            "Новый VPS проверен и активирован",
+            on_ok=_after_apply,
+            timeout=60.0,
+        )
+
+    apply_vless_btn.connect("clicked", _on_apply_vless)
+
+    def _build_save_cmd() -> str:
+        sm = SYNC_MODES[mode_row.get_selected()][0]
+        af = "1" if failover_sw.get_active() else "0"
+        kf = "1" if frag_sw.get_active() else "0"
+        tmr = "enable" if timer_sw.get_active() else "disable"
+        nf = filter_row.get_text().strip()
+        su = sub_url_row.get_text().strip()
+        parts = [
+            shlex.quote(_updater_bin()),
+            "save-settings",
+            "--sync-mode", shlex.quote(sm),
+            "--auto-failover", af,
+            "--keep-fragment", kf,
+            "--node-filter", shlex.quote(nf),
+            "--timer", tmr,
+        ]
+        if su.startswith(("http://", "https://")):
+            parts.extend(["--sub-url", shlex.quote(su)])
+        return " ".join(parts)
+
+    save_pol_btn.connect("clicked", lambda *_: _run_priv(
+        _build_save_cmd(),
+        "Сохраняю политику VPN / VPS…",
+        "Политика VPN / VPS сохранена",
+        on_ok=lambda: sub_url_row.set_text(""),
+    ))
+
+    sync_now_btn.connect("clicked", lambda *_: _run_priv(
+        f"{_build_save_cmd()} && {shlex.quote(_updater_bin())} sync --force-from-sub",
+        "Проверяю подписку и подстраиваю VPS…",
+        "Проверка и синхронизация завершены",
+        on_ok=lambda: sub_url_row.set_text(""),
+        timeout=60.0,
+    ))
+
+    page.connect("map", lambda *_: _refresh_status())
+    _refresh_status()
+    return page

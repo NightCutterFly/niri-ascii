@@ -1,0 +1,16 @@
+{
+  "id": "floating-islands",
+  "name": "Парящие таблетки",
+  "subtitle": "Раздельные стеклянные модули сверху · Широкая витрина приложений 6×3",
+  "badge": "ВЕРХ · СТЕКЛО",
+  "bar_edge": "top",
+  "bar_height": 42,
+  "bar_style": "floating",
+  "rofi_style": "showcase",
+  "defaults": {
+    "gaps": 16,
+    "radius": 10,
+    "blur_passes": 3,
+    "active_border": false
+  }
+}

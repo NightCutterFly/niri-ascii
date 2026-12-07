@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Запускает игру (например NFS Unbound / EA / Frostbite) с чистым виртуальным
+# Xbox 360 Controller (045E:028E) поверх DualShock 4/DualSense + полная вибрация,
+# полностью скрывая физический Sony 054C:* (аналог DS4Windows + HidHide на Linux).
+#
+# Использование в Steam (Параметры запуска):
+#   xbox360-run %command%
+set -u
+
+BRIDGE="$HOME/.config/theme-hub/ds4-xbox360.py"
+BRIDGE_PID=""
+
+cleanup() {
+  if [[ -n "$BRIDGE_PID" ]]; then
+    kill "$BRIDGE_PID" 2>/dev/null || true
+    wait "$BRIDGE_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+# Если постоянный мост из Theme Hub ещё не запущен — поднимаем временный на время игры
+if [[ -f "$BRIDGE" ]] && ! pgrep -f '[d]s4-xbox360\.py' >/dev/null 2>&1; then
+  python3 "$BRIDGE" --wait >/dev/null 2>&1 &
+  BRIDGE_PID="$!"
+  # Ждём до 2.5с появления виртуального Microsoft X-Box 360 pad И выдачи прав udev
+  for _ in $(seq 1 25); do
+    ready=0
+    for ev in /sys/class/input/event*; do
+      if [[ -r "$ev/device/name" && "$(<"$ev/device/name")" == "Microsoft Xbox 360 Wired Controller" ]]; then
+        dev="/dev/input/$(basename "$ev")"
+        if [[ -r "$dev" && -w "$dev" ]]; then
+          ready=1
+          break
+        fi
+      fi
+    done
+    if (( ready == 1 )); then
+      sleep 0.25
+      break
+    fi
+    sleep 0.1
+  done
+fi
+
+# Полностью прячем физический Sony DualShock 4 / DualSense и Steam Virtual Gamepad (28de:11ff),
+# и ПРИНУДИТЕЛЬНО перезаписываем SDL_GAMECONTROLLER_IGNORE_DEVICES (Steam сам добавляет туда
+# 0x045e/0x028e при включённом Xbox Support — без перезаписи игра не видит наш Xbox 360!).
+# В GE-Proton 10 PROTON_DISABLE_HIDRAW принимает список VID/PID через запятую!
+export PROTON_DISABLE_HIDRAW="0x054C/0x05C4,0x054C/0x09CC,0x054C/0x0BA0,0x054C/0x0CE6,0x054C/0x0DF2"
+export PROTON_NO_STEAMINPUT=1
+# Теперь с именем "Microsoft Xbox 360 Wired Controller" можно смело выключать Steam Virtual Gamepad (28de:11ff),
+# и игра гарантированно увидит РОВНО ОДИН геймпад — наш 045e:028e!
+export SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0
+export SDL_GAMECONTROLLER_IGNORE_DEVICES="0x054c/0x05c4,0x054c/0x09cc,0x054c/0x0ba0,0x054c/0x0ce6,0x054c/0x0df2,0x28de/0x11ff"
+export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0x045e/0x028e"
+unset SteamVirtualGamepadInfo SteamVirtualGamepadInfo_Proton SDL_GAMECONTROLLER_USE_BUTTON_LABELS
+
+"$@"
+rc=$?
+exit "$rc"

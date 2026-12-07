@@ -1,0 +1,30 @@
+{
+  "id": "wallpaper",
+  "name": "Авто из обоев",
+  "subtitle": "Палитра на основе black_dragon_upscaled.mp4",
+  "custom": true,
+  "bg": "#191b1c",
+  "bg_alt": "#2a2d2e",
+  "fg": "#dfecf0",
+  "accent": "#8ad8ed",
+  "accent_fg": "#101012",
+  "warn": "#ff7b7b",
+  "ansi": [
+    "#2a2d2e",
+    "#eb596b",
+    "#69db6e",
+    "#ebc563",
+    "#8ad8ed",
+    "#916ee6",
+    "#70e09a",
+    "#dfecf0",
+    "#5c6c70",
+    "#f76f80",
+    "#7bed80",
+    "#f5d176",
+    "#88e0f7",
+    "#a585f2",
+    "#86f0ad",
+    "#ffffff"
+  ]
+}

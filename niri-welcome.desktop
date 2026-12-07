@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Гид и шпаргалка Niri
+GenericName=Быстрый старт и горячие клавиши
+Comment=Краткий гид по тайлингу Niri, клавишам, играм и базовым программам
+Exec=python3 __USER_HOME__/.config/theme-hub/welcome.py
+Icon=help-about
+Terminal=false
+Categories=System;Settings;Utility;
+Keywords=niri;help;welcome;hotkeys;гид;шпаргалка;клавиши;старт;
+StartupWMClass=org.desktop.NiriWelcome

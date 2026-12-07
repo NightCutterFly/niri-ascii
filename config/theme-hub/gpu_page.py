@@ -1,0 +1,840 @@
+#!/usr/bin/env python3
+"""
+Раздел «Видеокарта (dGPU)» Центра настроек (Theme Hub):
+  - Живая телеметрия NVIDIA dGPU (состояние ready/absent, мощность Вт, лимит TDP, температура,
+    P-state, загрузка %, VRAM, процессы-держатели dGPU)
+  - Политика питания dGPU: Авто (сеть/батарея) / Всегда выгружена (0 Вт даже от сети!) / Всегда включена
+  - Мгновенная загрузка и выгрузка dGPU (0 Вт) с автоматическим освобождением держателей (mpvpaper/swaync)
+  - Ограничение TDP (ползунок Вт + пресеты Тихий/Баланс/Стандарт/Макс) с сохранением в /etc/gpu-power-policy.conf
+  - Глобальный и поприложенческий приоритет GPU (auto / dGPU / iGPU) через ~/.local/bin/gpu-run
+"""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import threading
+
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk
+
+import i18n
+import gpu_detect
+import system_pages as sp
+
+HOME = Path.home()
+CFG = HOME / ".config"
+GPU_STATE_PATH = CFG / "theme-hub" / "gpu-state.json"
+POLICY_CONF = Path("/etc/gpu-power-policy.conf")
+GPU_SCRIPT = Path("/usr/local/bin/gpu-power-state.sh")
+GPU_RUN = HOME / ".local" / "bin" / "gpu-run"
+SWITCH_DAEMON = CFG / "theme-hub" / "gpu-switch-daemon.py"
+USER_APPS_DIR = HOME / ".local" / "share" / "applications"
+SYS_APPS_DIR = Path("/usr/share/applications")
+
+FORCE_ALL_MODES = [
+    ("none", "Авто (по состоянию dGPU и правилам приложений)"),
+    ("igpu", "Принудительно ВСЕ на встройку (iGPU)"),
+    ("dgpu", "Принудительно ВСЕ на дискретку (dGPU)"),
+]
+
+RECOMMENDED_AUTO_PATTERNS = (
+    "steam.desktop", "portproton.desktop", "firefox.desktop",
+    "spotify-launcher.desktop", "spotify.desktop",
+    "vesktop.desktop", "discord.desktop", "antigravity.desktop",
+    "sh.ppy.osu.desktop", "app.xmcl.voxelum.desktop", "xmcl.desktop",
+    "blender.desktop", "com.obsproject.studio.desktop",
+)
+
+POLICY_MODES = [
+    ("auto", "Авто по питанию (сеть → dGPU, батарея → 0 Вт)"),
+    ("force-off", "Всегда выгружена (0 Вт, полная тишина даже от сети)"),
+    ("force-on", "Всегда включена (даже от батареи)"),
+]
+
+RUN_MODES = [
+    ("auto", "Авто: если dGPU загружена → на неё, иначе → встройка"),
+    ("dgpu", "Всегда дискретная видеокарта (dGPU)"),
+    ("igpu", "Всегда встройка (iGPU, тишина и экономия)"),
+]
+
+APP_OVERRIDE_MODES = [
+    ("default", "По умолчанию (как в системе)"),
+    ("auto", "Авто (dGPU если активна)"),
+    ("dgpu", "Дискретная (dGPU)"),
+    ("igpu", "Встройка (iGPU)"),
+]
+
+
+def _load_gpu_state() -> dict:
+    st = {
+        "policy_mode": "auto",
+        "tdp_watts": 0,          # 0 = не ограничивать / заводской
+        "default_mode": "auto",
+        "force_all": "none",     # none | igpu | dgpu
+        "notify_on_battery": True,
+        "notify_on_ac": True,
+        "app_modes": {},         # desktop_id -> "auto"|"dgpu"|"igpu"
+    }
+    if GPU_STATE_PATH.is_file():
+        try:
+            d = json.loads(GPU_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                st.update(d)
+        except Exception:
+            pass
+    if POLICY_CONF.is_file():
+        try:
+            for ln in POLICY_CONF.read_text(encoding="utf-8").splitlines():
+                if "=" in ln and not ln.strip().startswith("#"):
+                    k, v = ln.split("=", 1)
+                    k, v = k.strip(), v.strip().strip('"')
+                    if k == "MODE" and v in ("auto", "force-off", "force-on"):
+                        st["policy_mode"] = v
+                    elif k == "TDP_WATTS" and v.isdigit():
+                        st["tdp_watts"] = int(v)
+        except OSError:
+            pass
+    return st
+
+
+def _save_gpu_state(st: dict) -> None:
+    sp.atomic_write(GPU_STATE_PATH, json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+
+
+def _ensure_polkit_agent() -> None:
+    """Гарантирует, что запущен GUI-агент Polkit, чтобы pkexec показал окно пароля вместо ошибки /dev/tty."""
+    rc, _, _ = sp.run_cmd(["pidof", "polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1"], timeout=1.5)
+    if rc == 0:
+        return
+    if shutil.which("systemctl"):
+        rc_s, _, _ = sp.run_cmd(["systemctl", "--user", "start", "polkit-gnome-agent.service"], timeout=2.5)
+        if rc_s == 0:
+            import time
+            time.sleep(0.4)
+            return
+    for cand in (
+        "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
+        "/usr/lib/polkit-kde-authentication-agent-1",
+        "/usr/libexec/polkit-gnome-authentication-agent-1",
+    ):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            sp.spawn_bg([cand])
+            import time
+            time.sleep(0.5)
+            return
+
+
+def _pkexec(script: str, timeout: float = 45.0) -> tuple[bool, str]:
+    return sp.run_privileged_script(script, timeout=timeout)
+
+
+def _read_gpu_telemetry() -> dict:
+    info = {
+        "present": False,
+        "ready": False,
+        "name": "Дискретная GPU не обнаружена / выгружена",
+        "draw_w": None,
+        "limit_w": None,
+        "min_w": 35,
+        "max_w": 130,
+        "def_w": 115,
+        "temp": None,
+        "pstate": "—",
+        "util": None,
+        "vram_used": None,
+        "vram_total": None,
+        "holders": [],
+    }
+    # Проверяем наличие NVIDIA на шине PCI и модуля ядра
+    for d in glob.glob("/sys/bus/pci/devices/*"):
+        try:
+            if Path(f"{d}/vendor").read_text().strip() == "0x10de" and Path(f"{d}/class").read_text().strip().startswith("0x03"):
+                info["present"] = True
+                break
+        except OSError:
+            pass
+
+    if os.path.exists("/dev/nvidia0") and shutil.which("nvidia-smi"):
+        rc, out, _ = sp.run_cmd([
+            "nvidia-smi", "-i", "0",
+            "--query-gpu=name,power.draw,power.limit,enforced.power.limit,power.min_limit,power.max_limit,power.default_limit,temperature.gpu,pstate,utilization.gpu,memory.used,memory.total",
+            "--format=csv,noheader,nounits",
+        ], timeout=2.5)
+        if rc == 0 and out:
+            parts = [p.strip() for p in out.splitlines()[0].split(",")]
+            if len(parts) >= 12:
+                info["ready"] = True
+                info["present"] = True
+                info["name"] = parts[0]
+                def _flt(x):
+                    try:
+                        return float(x)
+                    except ValueError:
+                        return None
+                info["draw_w"] = _flt(parts[1])
+                info["limit_w"] = _flt(parts[2]) or _flt(parts[3])
+                mn = _flt(parts[4])
+                mx = _flt(parts[5])
+                df = _flt(parts[6])
+                if mn is not None:
+                    info["min_w"] = max(25, int(round(mn)))
+                if mx is not None and mx >= 40:
+                    info["max_w"] = int(round(mx))
+                if df is not None:
+                    info["def_w"] = int(round(df))
+                info["temp"] = _flt(parts[7])
+                info["pstate"] = parts[8]
+                info["util"] = _flt(parts[9])
+                info["vram_used"] = _flt(parts[10])
+                info["vram_total"] = _flt(parts[11])
+
+    # Процессы-держатели (fuser на /dev/nvidia*)
+    nv_nodes = [p for p in glob.glob("/dev/nvidia*") if not os.path.isdir(p)]
+    if nv_nodes and shutil.which("fuser"):
+        rc_f, out_f, _ = sp.run_cmd(["fuser", *nv_nodes], timeout=1.5)
+        pids = sorted(set(re.findall(r"\b\d+\b", out_f)))
+        holders = []
+        for pid in pids:
+            try:
+                comm = Path(f"/proc/{pid}/comm").read_text().strip()
+                holders.append(f"{comm} ({pid})")
+            except OSError:
+                pass
+        info["holders"] = holders
+
+    return info
+
+
+def _scan_launchable_apps() -> list[dict]:
+    """Сканирует установленные GUI-приложения и игры для настройки приоритета GPU."""
+    apps: dict[str, dict] = {}
+    for base in (SYS_APPS_DIR, USER_APPS_DIR):
+        if not base.is_dir():
+            continue
+        for fp in sorted(base.glob("*.desktop")):
+            try:
+                txt = fp.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            in_entry = False
+            name = ""
+            exec_line = ""
+            no_display = False
+            cats = ""
+            for ln in txt.splitlines():
+                s = ln.strip()
+                if s.startswith("["):
+                    in_entry = (s == "[Desktop Entry]")
+                    continue
+                if not in_entry or "=" not in s:
+                    continue
+                k, v = s.split("=", 1)
+                if k == "Name" and not name:
+                    name = v.strip()
+                elif k == "Exec" and not exec_line:
+                    exec_line = v.strip()
+                elif k == "NoDisplay" and v.strip().lower() == "true":
+                    no_display = True
+                elif k == "Categories":
+                    cats = v.strip()
+            if no_display or not name or not exec_line:
+                continue
+            did = fp.name
+            is_game = any(k in (cats + " " + name + " " + did).lower() for k in (
+                "game", "steam", "proton", "lutris", "heroic", "prism", "minecraft", "blender", "obs", "kdenlive", "davinci", "godot", "unity"
+            ))
+            apps[did] = {
+                "id": did,
+                "name": name,
+                "exec": exec_line,
+                "is_game": is_game,
+                "sys_path": SYS_APPS_DIR / did,
+                "user_path": USER_APPS_DIR / did,
+            }
+    # Игры и тяжёлые 3D-программы поднимаем вверх списка
+    return sorted(apps.values(), key=lambda a: (0 if a["is_game"] else 1, a["name"].lower()))
+
+
+def _apply_app_gpu_override(app_info: dict, mode: str) -> tuple[bool, str]:
+    """Безопасно настраивает ~/.local/share/applications/<id>.desktop с обёрткой gpu-run,
+    сохраняя пользовательские переменные среды (LD_AUDIT, HTTP_PROXY и др.)."""
+    sys_p: Path = app_info["sys_path"]
+    usr_p: Path = app_info["user_path"]
+
+    if mode == "default":
+        if usr_p.is_file():
+            try:
+                txt = usr_p.read_text(encoding="utf-8", errors="replace")
+                # Удаляем файл только если он был создан нами целиком из системного .desktop
+                if "X-ThemeHub-GpuManaged=true" in txt and sys_p.is_file():
+                    usr_p.unlink()
+                else:
+                    cleaned = re.sub(r"^(Exec=).*?gpu-run\s+(?:--strict\s+)?--mode\s+\w+\s+--\s+", r"\1", txt, flags=re.MULTILINE)
+                    cleaned = re.sub(r"^X-ThemeHub-GpuManaged=true\n?", "", cleaned, flags=re.MULTILINE)
+                    sp.atomic_write(usr_p, cleaned)
+            except OSError:
+                pass
+        return True, "Сброшено на системное значение"
+
+    # ВАЖНО: сначала читаем существующий пользовательский .desktop, чтобы не потерять LD_AUDIT / HTTP_PROXY!
+    created_from_sys = False
+    if usr_p.is_file():
+        src = usr_p
+    elif sys_p.is_file():
+        src = sys_p
+        created_from_sys = True
+    else:
+        return False, "Не найден .desktop файл"
+    try:
+        txt = src.read_text(encoding="utf-8", errors="replace")
+        # Убираем предыдущую обёртку gpu-run, если была
+        txt = re.sub(r"^(Exec=).*?gpu-run\s+(?:--strict\s+)?--mode\s+\w+\s+--\s+", r"\1", txt, flags=re.MULTILINE)
+        gpu_run_s = str(GPU_RUN)
+        new_txt, n = re.subn(
+            r"^(Exec=)(.+)$",
+            rf"\1{gpu_run_s} --mode {mode} -- \2",
+            txt,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if n == 0:
+            return False, "В .desktop нет строки Exec="
+        if created_from_sys and "X-ThemeHub-GpuManaged=" not in new_txt:
+            new_txt = new_txt.rstrip("\n") + "\nX-ThemeHub-GpuManaged=true\n"
+        USER_APPS_DIR.mkdir(parents=True, exist_ok=True)
+        # Если usr_p был симлинком (например Flatpak), atomic_write заменит ссылку локальной копией, не трогая оригинал
+        sp.atomic_write(usr_p, new_txt)
+        if shutil.which("update-desktop-database"):
+            sp.spawn_bg(["update-desktop-database", str(USER_APPS_DIR)])
+        return True, "OK"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def apply_recommended_auto_modes(st: dict | None = None) -> list[str]:
+    """Назначает умный режим auto (dGPU если загружена -> иначе iGPU) для игр и тяжёлых программ."""
+    if st is None:
+        st = _load_gpu_state()
+    apps = _scan_launchable_apps()
+    am = st.setdefault("app_modes", {})
+    applied: list[str] = []
+    for a in apps:
+        did_l = a["id"].lower()
+        if did_l.startswith("wine-extension-"):
+            continue
+        if did_l == "org.telegram.desktop.desktop":
+            ok, _ = _apply_app_gpu_override(a, "igpu")
+            if ok:
+                am[a["id"]] = "igpu"
+                applied.append(a["name"])
+            continue
+        is_target = a["is_game"] or did_l in RECOMMENDED_AUTO_PATTERNS
+        if not is_target:
+            continue
+        ok, _ = _apply_app_gpu_override(a, "auto")
+        if ok:
+            am[a["id"]] = "auto"
+            applied.append(a["name"])
+    _save_gpu_state(st)
+    return applied
+
+
+def _write_policy_and_apply(mode: str, tdp_w: int, action: str | None = None) -> tuple[bool, str]:
+    """Сохраняет /etc/gpu-power-policy.conf и применяет режим/TDP через pkexec."""
+    cmds = [
+        "cat > /etc/gpu-power-policy.conf <<'EOF'",
+        f"MODE={mode}",
+        f"TDP_WATTS={int(tdp_w)}",
+        "EOF",
+        "chmod 644 /etc/gpu-power-policy.conf",
+    ]
+    if action == "sleep":
+        if GPU_SCRIPT.is_file():
+            cmds.append(f"{GPU_SCRIPT} sleep")
+    elif action == "wake":
+        if GPU_SCRIPT.is_file():
+            cmds.append(f"{GPU_SCRIPT} wake")
+        if tdp_w > 0:
+            cmds.append(f"command -v nvidia-smi >/dev/null && nvidia-smi -i 0 -pl {int(tdp_w)} || true")
+    elif action == "tdp":
+        if tdp_w > 0:
+            cmds.append(f"nvidia-smi -i 0 -pl {int(tdp_w)}")
+    elif action == "policy":
+        if mode == "force-off" and GPU_SCRIPT.is_file():
+            cmds.append(f"{GPU_SCRIPT} sleep")
+        elif mode == "force-on" and GPU_SCRIPT.is_file():
+            cmds.append(f"{GPU_SCRIPT} wake")
+            if tdp_w > 0:
+                cmds.append(f"command -v nvidia-smi >/dev/null && nvidia-smi -i 0 -pl {int(tdp_w)} || true")
+        elif mode == "auto" and GPU_SCRIPT.is_file():
+            cmds.append(f"{GPU_SCRIPT} auto")
+            if tdp_w > 0:
+                cmds.append(f"command -v nvidia-smi >/dev/null && [ -e /dev/nvidia0 ] && nvidia-smi -i 0 -pl {int(tdp_w)} || true")
+    return _pkexec("\n".join(cmds))
+
+
+def build_gpu_page(win) -> Adw.PreferencesPage:
+    page = Adw.PreferencesPage(title="Видеокарта (dGPU)", icon_name="video-display-symbolic")
+    hw = gpu_detect.detect_gpus()
+
+    # Если на ПК только встроенная графика (дискретной карты нет) — не показываем NVIDIA/dGPU меню
+    if not hw.get("has_dgpu"):
+        igpu_name = hw.get("igpu_name") or "Встроенная графика"
+        only_group = Adw.PreferencesGroup(
+            title="Видеокарта (только встроенная графика)",
+            description="Дискретная видеокарта не найдена — службы dGPU отключены",
+        )
+        page.add(only_group)
+
+        igpu_row = Adw.ActionRow(
+            title=igpu_name,
+            subtitle="Активна встроенная графика",
+        )
+        igpu_row.set_use_markup(False)
+        only_group.add(igpu_row)
+
+        diag_row = Adw.ActionRow(
+            title="Проверка шины PCI (диагностика)",
+            subtitle="Пересканировать шину, если дискретка пропала после сбоя",
+        )
+        rescan_btn = Gtk.Button(label="Пересканировать PCI", valign=Gtk.Align.CENTER)
+        rescan_btn.add_css_class("suggested-action")
+
+        def _on_rescan_pci(_b):
+            win.show_toast("Проверяю шину PCI…")
+            def _w():
+                gpu_detect.forget_cached_dgpu()
+                fresh = gpu_detect.detect_gpus(use_cache=False)
+                if not fresh.get("has_dgpu"):
+                    # Пробуем мягкий rescan PCI на случай, если dGPU была снята с шины
+                    _pkexec("echo 1 > /sys/bus/pci/rescan && sleep 0.6", timeout=20.0)
+                    fresh = gpu_detect.detect_gpus(use_cache=False)
+                def _ui():
+                    if fresh.get("has_dgpu"):
+                        win.show_toast(f"Найдена dGPU: {fresh.get('dgpu_name')}! Переоткройте вкладку.")
+                    else:
+                        win.show_toast(f"Дискретная GPU не найдена (только {fresh.get('igpu_name')})")
+                    return False
+                GLib.idle_add(_ui)
+            threading.Thread(target=_w, daemon=True).start()
+
+        rescan_btn.connect("clicked", _on_rescan_pci)
+        diag_row.add_suffix(rescan_btn)
+        only_group.add(diag_row)
+        return page
+
+    dgpu_label = hw.get("dgpu_name") or "Дискретная видеокарта"
+    st = _load_gpu_state()
+    timer_id = [0]
+    updating = [False]
+
+    # 1. Живая телеметрия и состояние
+    stat_group = Adw.PreferencesGroup(
+        title=f"Состояние дискретной видеокарты ({dgpu_label})",
+        description="Потребление, температура, TDP и активные процессы",
+    )
+    refresh_btn = Gtk.Button(label="Обновить")
+    stat_group.set_header_suffix(refresh_btn)
+    page.add(stat_group)
+
+    gpu_row = Adw.ActionRow(title="Определение видеокарты…", subtitle="Считывание nvidia-smi…")
+    gpu_row.set_use_markup(False)
+    stat_group.add(gpu_row)
+
+    holders_row = Adw.ActionRow(
+        title="Процессы на dGPU",
+        subtitle="Проверка…",
+    )
+    holders_row.set_use_markup(False)
+    free_btn = Gtk.Button(label="Освободить", valign=Gtk.Align.CENTER)
+    free_btn.set_tooltip_text("Перезапускает mpvpaper и swaync на встройке, чтобы отпустить dGPU")
+    holders_row.add_suffix(free_btn)
+    stat_group.add(holders_row)
+
+    # 2. Загрузка / выгрузка и политика питания dGPU
+    pwr_group = Adw.PreferencesGroup(title="Управление питанием dGPU (загрузка / выгрузка)")
+    page.add(pwr_group)
+
+    patch_script = CFG / "theme-hub" / "install-gpu-policy.sh"
+    needs_patch = False
+    if patch_script.is_file():
+        if GPU_SCRIPT.is_file():
+            try:
+                if "gpu-power-policy.conf" not in GPU_SCRIPT.read_text(encoding="utf-8", errors="ignore"):
+                    needs_patch = True
+            except OSError:
+                pass
+        pm_conf = Path("/etc/modprobe.d/nvidia-pm.conf")
+        if pm_conf.is_file():
+            try:
+                if "NVreg_PreserveVideoMemoryAllocations=0" in pm_conf.read_text(encoding="utf-8", errors="ignore"):
+                    needs_patch = True
+            except OSError:
+                pass
+    if needs_patch:
+        patch_row = Adw.ActionRow(
+            title="Активировать политику TDP и защиту NVIDIA от краша после сна",
+            subtitle="Обновляет скрипты и корректный выход dGPU из сна",
+        )
+        patch_btn = Gtk.Button(label="Применить патч", valign=Gtk.Align.CENTER)
+        patch_btn.add_css_class("suggested-action")
+
+        def _on_patch(_b):
+            win.show_toast("Обновление системного скрипта gpu-power-state.sh…")
+            def _w():
+                ok, msg = _pkexec(f"bash {shlex.quote(str(patch_script))}")
+                GLib.idle_add(lambda: (
+                    win.show_toast("Системный таймер dGPU обновлён" if ok else f"Ошибка патча: {msg[:70]}"),
+                    patch_row.set_visible(False) if ok else None,
+                    False,
+                )[2])
+            threading.Thread(target=_w, daemon=True).start()
+
+        patch_btn.connect("clicked", _on_patch)
+        patch_row.add_suffix(patch_btn)
+        pwr_group.add(patch_row)
+
+    pol_row = Adw.ComboRow(title="Политика работы dGPU")
+    pol_row.set_model(Gtk.StringList.new([lbl for _, lbl in POLICY_MODES]))
+    cur_pol = st.get("policy_mode", "auto")
+    pol_row.set_selected(next((i for i, (k, _) in enumerate(POLICY_MODES) if k == cur_pol), 0))
+    pwr_group.add(pol_row)
+
+    wake_row = Adw.ActionRow(
+        title="Загрузить дискретную видеокарту",
+        subtitle=f"Возвращает {dgpu_label} на шину PCI и загружает драйвер",
+    )
+    wake_btn = Gtk.Button(label="Загрузить dGPU", valign=Gtk.Align.CENTER)
+    wake_btn.add_css_class("suggested-action")
+    wake_row.add_suffix(wake_btn)
+    pwr_group.add(wake_row)
+
+    sleep_row = Adw.ActionRow(
+        title="Выгрузить дискретную видеокарту (0 Вт)",
+        subtitle=f"Снимает {dgpu_label} с шины PCI — тишина и минимальный нагрев даже от сети",
+    )
+    sleep_btn = Gtk.Button(label="Выгрузить (0 Вт)", valign=Gtk.Align.CENTER)
+    sleep_btn.add_css_class("destructive-action")
+    sleep_row.add_suffix(sleep_btn)
+    pwr_group.add(sleep_row)
+
+    # 3. Ограничение TDP (лимит мощности в Ваттах)
+    tdp_group = Adw.PreferencesGroup(
+        title="Ограничение TDP (лимит мощности dGPU)",
+        description="Снижает шум вентиляторов и нагрев",
+    )
+    page.add(tdp_group)
+
+    tdp_spin = Adw.SpinRow.new_with_range(35, 130, 5)
+    tdp_spin.set_title("Лимит мощности TDP (Вт)")
+    tdp_spin.set_value(st.get("tdp_watts") or 80)
+    apply_tdp_btn = Gtk.Button(label="Применить TDP", valign=Gtk.Align.CENTER)
+    apply_tdp_btn.add_css_class("suggested-action")
+    tdp_spin.add_suffix(apply_tdp_btn)
+    tdp_group.add(tdp_spin)
+
+    presets_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+    presets_box.set_margin_top(6)
+    presets_box.set_margin_bottom(6)
+    for lbl, w_val in (("Тихий (55 Вт)", 55), ("Баланс (80 Вт)", 80), ("Стандарт (115 Вт)", 115), ("Макс (130 Вт)", 130)):
+        b = Gtk.Button(label=lbl)
+        b.connect("clicked", lambda _b, w=w_val: (tdp_spin.set_value(w), _apply_tdp(w)))
+        presets_box.append(b)
+    tdp_group.add(presets_box)
+
+    # 4. Принудительное переключение всех процессов и уведомления при смене питания
+    mig_group = Adw.PreferencesGroup(
+        title="Перевод всех процессов (встройка ↔ dGPU) и уведомления",
+        description="Перенос приложений между видеокартами",
+    )
+    page.add(mig_group)
+
+    force_row = Adw.ComboRow(title="Принудительный приоритет для всех приложений")
+    force_row.set_model(Gtk.StringList.new([lbl for _, lbl in FORCE_ALL_MODES]))
+    cur_fa = st.get("force_all", "none")
+    force_row.set_selected(next((i for i, (k, _) in enumerate(FORCE_ALL_MODES) if k == cur_fa), 0))
+    mig_group.add(force_row)
+
+    mig_igpu_row = Adw.ActionRow(
+        title="Перевести все процессы на встройку (iGPU)",
+        subtitle=f"Перезапускает приложения с dGPU на встройке, освобождая {dgpu_label} для выгрузки (0 Вт)",
+    )
+    mig_igpu_btn = Gtk.Button(label="Всё на iGPU", valign=Gtk.Align.CENTER)
+    mig_igpu_btn.add_css_class("destructive-action")
+    mig_igpu_row.add_suffix(mig_igpu_btn)
+    mig_group.add(mig_igpu_row)
+
+    mig_dgpu_row = Adw.ActionRow(
+        title=f"Перевести тяжёлые приложения на dGPU ({dgpu_label})",
+        subtitle="Перезапускает браузер, Steam, Spotify и др. на dGPU",
+    )
+    mig_dgpu_btn = Gtk.Button(label="Тяжёлые на dGPU", valign=Gtk.Align.CENTER)
+    mig_dgpu_btn.add_css_class("suggested-action")
+    mig_dgpu_row.add_suffix(mig_dgpu_btn)
+    mig_group.add(mig_dgpu_row)
+
+    nbat_row = Adw.SwitchRow(
+        title="Уведомлять при отключении зарядки о процессах на dGPU",
+        subtitle="Уведомление с переводом на встройку для 0 Вт",
+    )
+    nbat_row.set_active(bool(st.get("notify_on_battery", True)))
+    mig_group.add(nbat_row)
+
+    nac_row = Adw.SwitchRow(
+        title="Предлагать перевод на dGPU при подключении к сети",
+        subtitle="Если тяжёлые приложения остались на встройке",
+    )
+    nac_row.set_active(bool(st.get("notify_on_ac", True)))
+    mig_group.add(nac_row)
+
+    # 5. Глобальный и поприложенческий приоритет GPU
+    prio_group = Adw.PreferencesGroup(
+        title="Приоритет GPU для игр и приложений",
+        description="Приоритет dGPU, когда активна; иначе встройка",
+    )
+    page.add(prio_group)
+
+    auto_preset_row = Adw.ActionRow(
+        title="Настроить все игры и тяжёлые приложения в режим «Авто»",
+        subtitle="Автовыбор GPU для Steam, игр, браузера и мессенджеров",
+    )
+    auto_preset_btn = Gtk.Button(label="Настроить всё", valign=Gtk.Align.CENTER)
+    auto_preset_btn.add_css_class("suggested-action")
+    auto_preset_row.add_suffix(auto_preset_btn)
+    prio_group.add(auto_preset_row)
+
+    def_mode_row = Adw.ComboRow(title="Глобальный режим gpu-run")
+    def_mode_row.set_model(Gtk.StringList.new([lbl for _, lbl in RUN_MODES]))
+    cur_dm = st.get("default_mode", "auto")
+    def_mode_row.set_selected(next((i for i, (k, _) in enumerate(RUN_MODES) if k == cur_dm), 0))
+    prio_group.add(def_mode_row)
+
+    steam_cmd = f"{GPU_RUN} --mode auto -- %command%"
+    steam_row = Adw.ActionRow(
+        title="Параметр запуска для Steam / PortProton",
+        subtitle=steam_cmd,
+    )
+    steam_row.set_use_markup(False)
+    copy_steam_btn = Gtk.Button(label="Копировать", valign=Gtk.Align.CENTER)
+    copy_steam_btn.connect("clicked", lambda *_: (
+        Gdk.Display.get_default().get_clipboard().set(steam_cmd),
+        win.show_toast("Команда запуска скопирована в буфер"),
+    ))
+    steam_row.add_suffix(copy_steam_btn)
+    prio_group.add(steam_row)
+
+    app_search = Gtk.SearchEntry(placeholder_text="Поиск игры или программы для назначения GPU…")
+    prio_group.add(app_search)
+
+    app_rows_widgets: list[Gtk.Widget] = []
+    all_apps = _scan_launchable_apps()
+
+    def _render_app_list(*_):
+        for w in app_rows_widgets:
+            prio_group.remove(w)
+        app_rows_widgets.clear()
+
+        q = app_search.get_text().strip().lower()
+        overrides = st.get("app_modes") or {}
+        filtered = [a for a in all_apps if not q or q in a["name"].lower() or q in a["id"].lower()]
+        # Показываем сначала с назначенным правилом, потом игры, ограничивая до 30 строк для скорости
+        filtered.sort(key=lambda a: (0 if a["id"] in overrides else 1, 0 if a["is_game"] else 1, a["name"].lower()))
+        for app_info in filtered[:30]:
+            did = app_info["id"]
+            r = Adw.ComboRow(title=app_info["name"], subtitle=did)
+            r.set_use_markup(False)
+            r.set_model(Gtk.StringList.new([lbl for _, lbl in APP_OVERRIDE_MODES]))
+            cur_m = overrides.get(did, "default")
+            r.set_selected(next((i for i, (k, _) in enumerate(APP_OVERRIDE_MODES) if k == cur_m), 0))
+
+            def _on_app_mode(row, _pspec, info=app_info):
+                m_key = APP_OVERRIDE_MODES[row.get_selected()][0]
+                ok, msg = _apply_app_gpu_override(info, m_key)
+                if ok:
+                    am = st.setdefault("app_modes", {})
+                    if m_key == "default":
+                        am.pop(info["id"], None)
+                    else:
+                        am[info["id"]] = m_key
+                    _save_gpu_state(st)
+                    win.show_toast(f"{info['name']}: {APP_OVERRIDE_MODES[row.get_selected()][1]}")
+                else:
+                    win.show_toast(f"Ошибка: {msg}")
+
+            r.connect("notify::selected", _on_app_mode)
+            prio_group.add(r)
+            app_rows_widgets.append(r)
+
+    def _refresh_telemetry(*_):
+        def _w():
+            t = _read_gpu_telemetry()
+            def _ui():
+                if t["ready"]:
+                    draw_s = f"{t['draw_w']:.1f} Вт" if t["draw_w"] is not None else "?"
+                    lim_s = f"{t['limit_w']:.0f} Вт" if t["limit_w"] is not None else f"{t['def_w']} Вт"
+                    tmp_s = f"{t['temp']:.0f}°C" if t["temp"] is not None else "?"
+                    ut_s = f"{t['util']:.0f}%" if t["util"] is not None else "?"
+                    vr_s = f"{t['vram_used']:.0f}/{t['vram_total']:.0f} МБ" if t["vram_used"] is not None else "?"
+                    gpu_row.set_title(f"{t['name']}  [АКТИВНА]")
+                    gpu_row.set_subtitle(f"Мощность: {draw_s} / {lim_s} · {tmp_s} · {t['pstate']} · Загрузка: {ut_s} · VRAM: {vr_s}")
+                    tdp_spin.set_sensitive(True)
+                    apply_tdp_btn.set_sensitive(True)
+                else:
+                    gpu_row.set_title("Дискретная видеокарта выгружена (0 Вт)")
+                    gpu_row.set_subtitle("Снята с шины PCI · система работает полностью на встройке")
+                    tdp_spin.set_sensitive(False)
+                    apply_tdp_btn.set_sensitive(False)
+                if t["holders"]:
+                    holders_row.set_subtitle(", ".join(t["holders"]))
+                else:
+                    holders_row.set_subtitle("Никто не держит dGPU (готова к сну / выгрузке)")
+                return False
+            GLib.idle_add(_ui)
+        threading.Thread(target=_w, daemon=True).start()
+        return True
+
+    def _free_holders_then(callback=None):
+        """Останавливает mpvpaper и перезапускает swaync на встройке, чтобы отпустить dGPU."""
+        def _w():
+            sp.run_cmd(["pkill", "-x", "mpvpaper"], timeout=2.0)
+            # Перезапускаем swaync через systemd user (уже привязан к встройке в override.conf)
+            if shutil.which("systemctl"):
+                sp.run_cmd(["systemctl", "--user", "restart", "swaync.service"], timeout=4.0)
+            else:
+                sp.run_cmd(["pkill", "-x", "swaync"], timeout=2.0)
+                sp.spawn_bg(["bash", "-c", "DRI_PRIME=0 GSK_RENDERER=gl __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json exec swaync"])
+            # Переводим живые обои в статичный кадр на awww (если видео)
+            wp_ctl = CFG / "theme-hub" / "wallpaper-ctl.sh"
+            if wp_ctl.is_file():
+                sp.run_cmd([str(wp_ctl), "power-sync"], timeout=4.0)
+            GLib.idle_add(lambda: (
+                win.show_toast("Фоновые процессы (mpvpaper/swaync) переведены на встройку"),
+                _refresh_telemetry(),
+                callback() if callback else None,
+                False,
+            )[3])
+        threading.Thread(target=_w, daemon=True).start()
+
+    def _apply_tdp(w_val: int):
+        st["tdp_watts"] = int(w_val)
+        _save_gpu_state(st)
+        def _w():
+            ok, msg = _write_policy_and_apply(st.get("policy_mode", "auto"), int(w_val), action="tdp")
+            GLib.idle_add(lambda: (
+                win.show_toast(f"Лимит TDP установлен: {int(w_val)} Вт" if ok else f"Ошибка TDP: {msg[:70]}"),
+                _refresh_telemetry(),
+                False,
+            )[2])
+        threading.Thread(target=_w, daemon=True).start()
+
+    def _do_gpu_action(action: str, new_policy: str | None = None):
+        if new_policy is not None:
+            st["policy_mode"] = new_policy
+            _save_gpu_state(st)
+            updating[0] = True
+            pol_row.set_selected(next((i for i, (k, _) in enumerate(POLICY_MODES) if k == new_policy), 0))
+            updating[0] = False
+
+        def _run_pk():
+            win.show_toast("Применяю режим dGPU…")
+            def _w():
+                ok, msg = _write_policy_and_apply(st.get("policy_mode", "auto"), int(st.get("tdp_watts", 0)), action=action)
+                def _after():
+                    if ok:
+                        win.show_toast("dGPU выгружена (0 Вт)" if action == "sleep" else ("dGPU загружена" if action == "wake" else "Политика dGPU обновлена"))
+                    else:
+                        win.show_toast(f"Не удалось: {(msg or 'закрыть процессы на dGPU')[:75]}")
+                    _refresh_telemetry()
+                    return False
+                GLib.idle_add(_after)
+            threading.Thread(target=_w, daemon=True).start()
+
+        if action == "sleep" or new_policy == "force-off":
+            _free_holders_then(_run_pk)
+        else:
+            _run_pk()
+
+    def _on_policy_changed(row, _pspec):
+        if updating[0]:
+            return
+        mode = POLICY_MODES[row.get_selected()][0]
+        _do_gpu_action("policy", new_policy=mode)
+
+    def _on_def_mode_changed(row, _pspec):
+        st["default_mode"] = RUN_MODES[row.get_selected()][0]
+        _save_gpu_state(st)
+        win.show_toast(f"Приоритет gpu-run: {RUN_MODES[row.get_selected()][1]}")
+
+    def _on_force_all_changed(row, _pspec):
+        fa = FORCE_ALL_MODES[row.get_selected()][0]
+        st["force_all"] = fa
+        _save_gpu_state(st)
+        win.show_toast(f"Принудительный режим: {FORCE_ALL_MODES[row.get_selected()][1]}")
+
+    def _run_migrate(target: str):
+        win.show_toast("Перевожу процессы на встройку…" if target == "igpu" else "Перевожу тяжёлые приложения на dGPU…")
+        def _w():
+            rc, out, err = sp.run_cmd(["python3", str(SWITCH_DAEMON), f"migrate-{target}"], timeout=45.0)
+            def _after():
+                if rc == 0:
+                    try:
+                        res = json.loads(out).get("migrated", [])
+                    except Exception:
+                        res = []
+                    if res:
+                        win.show_toast(f"Перезапущены ({target.upper()}): {', '.join(res[:5])}")
+                    else:
+                        win.show_toast("Нечего переносить — процессы уже на нужной GPU")
+                else:
+                    win.show_toast(f"Ошибка миграции: {(err or out)[:70]}")
+                _refresh_telemetry()
+                return False
+            GLib.idle_add(_after)
+        threading.Thread(target=_w, daemon=True).start()
+
+    def _on_auto_preset(_b):
+        applied = apply_recommended_auto_modes(st)
+        _render_app_list()
+        if applied:
+            win.show_toast(f"Режим «Авто» включён для {len(applied)} игр и программ")
+        else:
+            win.show_toast("Подходящие игры и программы не найдены")
+
+    refresh_btn.connect("clicked", _refresh_telemetry)
+    free_btn.connect("clicked", lambda *_: _free_holders_then())
+    pol_row.connect("notify::selected", _on_policy_changed)
+    wake_btn.connect("clicked", lambda *_: _do_gpu_action("wake", new_policy="force-on"))
+    sleep_btn.connect("clicked", lambda *_: _do_gpu_action("sleep", new_policy="force-off"))
+    apply_tdp_btn.connect("clicked", lambda *_: _apply_tdp(int(round(tdp_spin.get_value()))))
+    force_row.connect("notify::selected", _on_force_all_changed)
+    mig_igpu_btn.connect("clicked", lambda *_: _run_migrate("igpu"))
+    mig_dgpu_btn.connect("clicked", lambda *_: _run_migrate("dgpu"))
+    nbat_row.connect("notify::active", lambda r, _: (st.__setitem__("notify_on_battery", bool(r.get_active())), _save_gpu_state(st)))
+    nac_row.connect("notify::active", lambda r, _: (st.__setitem__("notify_on_ac", bool(r.get_active())), _save_gpu_state(st)))
+    auto_preset_btn.connect("clicked", _on_auto_preset)
+    def_mode_row.connect("notify::selected", _on_def_mode_changed)
+    app_search.connect("search-changed", _render_app_list)
+
+    def _on_map(*_):
+        _refresh_telemetry()
+        if timer_id[0] == 0:
+            timer_id[0] = GLib.timeout_add(2500, _refresh_telemetry)
+
+    def _on_unmap(*_):
+        if timer_id[0]:
+            GLib.source_remove(timer_id[0])
+            timer_id[0] = 0
+
+    page.connect("map", _on_map)
+    page.connect("unmap", _on_unmap)
+    _render_app_list()
+    _refresh_telemetry()
+    return page

@@ -1,0 +1,1070 @@
+// ==========================================
+// Eww bar — тема управляется через Theme Hub (theme.scss)
+// ==========================================
+@import "theme.scss";
+
+* {
+  all: unset;
+  font-family: $ui-font, "Noto Sans CJK JP", "Noto Color Emoji", sans-serif;
+  font-size: $ui-size;
+  color: $fg;
+}
+
+window {
+  background: transparent;
+}
+
+tooltip {
+  background-color: $glass-pop;
+  border: 1px solid $line;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+
+// ---------------- Bar ----------------
+
+.bar {
+  background: transparent;
+  padding: 6px 10px 4px 10px;
+}
+
+.pill {
+  background-color: $glass;
+  border: 1px solid $line;
+  border-radius: $pill-radius;
+  min-height: 28px;
+  padding: 0 5px;
+  transition: background-color 170ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 170ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.pill {
+  padding: 0 9px;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              padding 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.pill:hover {
+  background-color: $hover;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.level-pill {
+  padding: 0 4px 0 3px;
+}
+
+.pill-btn {
+  min-width: 25px;
+  min-height: 25px;
+  border-radius: 7px;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 150ms ease;
+}
+
+.pill-btn:hover {
+  background-color: $hover;
+}
+
+.pill-btn.mini {
+  min-width: 16px;
+}
+
+.ico {
+  color: $fg;
+}
+
+.dim {
+  opacity: 0.45;
+}
+
+.divider {
+  min-width: 1px;
+  min-height: 12px;
+  margin: 0 2px;
+  background-color: $line;
+}
+
+// Ползунки
+.slim-scale {
+  min-width: 34px;
+  min-height: 16px;
+  padding: 0;
+}
+
+.slim-scale trough {
+  min-height: 3px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.18);
+  transition: min-height 150ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 150ms ease;
+}
+
+.slim-scale:hover trough {
+  min-height: 5px;
+  background-color: rgba(255, 255, 255, 0.26);
+}
+
+.slim-scale highlight {
+  background-color: $accent;
+  border-radius: 999px;
+  transition: background-color 160ms ease;
+}
+
+.slim-scale slider {
+  min-width: 8px;
+  min-height: 8px;
+  margin: -3px 0;
+  border-radius: 999px;
+  background-color: $fg;
+  transition: min-width 150ms cubic-bezier(0.22, 1, 0.36, 1),
+              min-height 150ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 150ms ease,
+              box-shadow 150ms ease;
+}
+
+.slim-scale:hover slider {
+  min-width: 12px;
+  min-height: 12px;
+  background-color: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+.level-num {
+  min-width: 24px;
+  font-size: 12px;
+  color: $fg-dim;
+}
+
+// Число рядом со слайдером — кликабельное (открывает поле ввода)
+button.level-num-btn {
+  padding: 1px 3px;
+  border-radius: 5px;
+  transition: background-color 120ms ease;
+}
+
+button.level-num-btn:hover {
+  background-color: $hover;
+}
+
+button.level-num-btn label {
+  font-size: 12px;
+  color: $fg-dim;
+}
+
+button.level-num-btn:hover label {
+  color: $fg;
+}
+
+// Всплывающее меню точного ввода яркости / громкости
+.value-popup {
+  background-color: $glass-pop;
+  border: 1px solid $line;
+  border-radius: $pop-radius;
+  padding: 12px 14px;
+}
+
+.value-head {
+  padding-bottom: 2px;
+}
+
+.value-title {
+  font-size: 13px;
+  font-weight: bold;
+  color: $fg;
+}
+
+.value-badge {
+  font-size: 11px;
+  font-weight: bold;
+  color: $accent-fg;
+  background-color: $accent;
+  border-radius: 6px;
+  padding: 2px 7px;
+  min-width: 34px;
+}
+
+.value-field-box {
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid $line;
+  border-radius: 9px;
+  padding: 5px 10px;
+  transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.value-field-box:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.value-input {
+  background-color: transparent;
+  border: none;
+  padding: 2px 0;
+  font-size: 15px;
+  font-weight: bold;
+  color: $fg;
+  min-width: 90px;
+  caret-color: $accent;
+}
+
+.value-unit {
+  font-size: 12px;
+  font-weight: bold;
+  color: $fg-dim;
+}
+
+button.value-chip {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid $line;
+  border-radius: 7px;
+  padding: 4px 0;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.value-chip label {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg-dim;
+  transition: color 140ms ease;
+}
+
+button.value-chip:hover {
+  background-color: $hover;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+button.value-chip:hover label {
+  color: $fg;
+}
+
+button.value-chip.active {
+  background-color: $accent;
+  border-color: $accent;
+}
+
+button.value-chip.active label {
+  color: $accent-fg;
+}
+
+// Часы
+.clock {
+  font-size: 15px;
+  font-weight: bold;
+}
+
+.date {
+  font-size: 13px;
+  color: $fg-dim;
+}
+
+// Раскладка
+.layout-button {
+  min-width: 26px;
+}
+
+.layout-label {
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+}
+
+// Батарея
+.battery-text {
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.battery-est {
+  font-size: 11px;
+  color: $fg-dim;
+  min-width: 0;
+}
+
+@keyframes bat-charge-glow {
+  0%   { border-color: $line; }
+  50%  { border-color: $accent; }
+  100% { border-color: $line; }
+}
+
+.battery-pill.battery-charging {
+  animation: bat-charge-glow 2.4s ease-in-out infinite;
+}
+
+.battery-pill.battery-charging .battery-text {
+  color: #ffffff;
+}
+
+.battery-profile {
+  font-size: 10px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid $fg-faint;
+  color: $fg-dim;
+}
+
+.battery-profile.profile-eco {
+  color: $fg-dim;
+}
+
+.battery-profile.profile-bal {
+  color: $fg;
+}
+
+.battery-profile.profile-perf {
+  background-color: $accent;
+  border-color: $accent;
+  color: $accent-fg;
+}
+
+.power-pill:hover {
+  background-color: rgba(255, 123, 123, 0.22);
+}
+
+// ---------------- Всплывающие окна ----------------
+
+.popup {
+  background-color: $glass-pop;
+  border: 1px solid $line;
+  border-radius: $pop-radius;
+  padding: 16px;
+}
+
+// ---------------- Таймер выключения ----------------
+
+button.shutdown-pill {
+  padding: 0 9px;
+  border-radius: 10px;
+  min-height: 24px;
+  min-width: 0;
+  color: #ffcf7b;
+  transition: background-color 120ms ease;
+}
+
+//таймер выключения не запущен — кнопку не рисуем вовсе
+button.shutdown-pill-off {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+
+button.shutdown-pill:hover {
+  background-color: rgba(255, 207, 123, 0.16);
+  border-color: rgba(255, 207, 123, 0.35);
+}
+
+.shutdown-left-text {
+  font-size: 13px;
+  font-weight: bold;
+  color: #ffcf7b;
+  min-width: 0;
+}
+
+// ---------------- Метрики системы ----------------
+
+.stats-pill {
+  padding: 0 8px;
+}
+
+.stats-text {
+  font-size: 11px;
+  color: $fg-dim;
+}
+
+button.stats-pill:hover .stats-text {
+  color: $fg;
+}
+
+// ---------------- Медиаплеер ----------------
+
+.media-pill {
+  padding: 0 5px;
+}
+
+button.media-select-btn {
+  padding: 2px 6px;
+  border-radius: 7px;
+  transition: background-color 120ms ease;
+}
+
+button.media-select-btn:hover {
+  background-color: $hover;
+}
+
+.media-title {
+  font-size: 11px;
+  color: $fg-dim;
+}
+
+button.media-select-btn:hover .media-title,
+.media-pill:hover .media-title {
+  color: $fg;
+}
+
+.media-count {
+  font-size: 10px;
+  font-weight: bold;
+  color: $fg;
+  background-color: rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  padding: 0 4px;
+  min-width: 14px;
+}
+
+// ---------------- Попап источников звука ----------------
+
+.media-popup {
+  padding: 12px 13px;
+  border-radius: 13px;
+}
+
+.media-pop-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: $fg;
+}
+
+button.media-auto-btn {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid $line;
+  transition: background-color 100ms ease;
+}
+
+button.media-auto-btn label {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg-dim;
+}
+
+button.media-auto-btn:hover {
+  background-color: $hover;
+}
+
+button.media-auto-btn:hover label {
+  color: $fg;
+}
+
+button.media-auto-btn.active {
+  background-color: $accent;
+  border-color: $accent;
+}
+
+button.media-auto-btn.active label {
+  color: $accent-fg;
+}
+
+.media-empty {
+  font-size: 12px;
+  color: $fg-dim;
+  padding: 24px 0;
+}
+
+.media-scroll {
+  min-height: 170px;
+}
+
+.media-list {
+  padding-right: 12px;
+}
+
+.media-scroll scrollbar {
+  background-color: transparent;
+  min-width: 10px;
+}
+
+.media-scroll scrollbar trough {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  min-width: 8px;
+  margin: 2px 0;
+}
+
+.media-scroll scrollbar slider {
+  background-color: rgba(230, 230, 230, 0.32);
+  border-radius: 999px;
+  min-width: 8px;
+  min-height: 32px;
+  transition: background-color 120ms ease;
+}
+
+.media-scroll scrollbar slider:hover {
+  background-color: rgba(230, 230, 230, 0.58);
+}
+
+.media-scroll scrollbar slider:active {
+  background-color: $fg;
+}
+
+.stream-card {
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid $line;
+  border-radius: 10px;
+  padding: 7px 9px;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stream-card:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+.stream-card.selected {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.stream-card.muted {
+  opacity: 0.6;
+}
+
+button.stream-pick-btn {
+  border-radius: 7px;
+  padding: 2px 4px;
+  transition: background-color 100ms ease;
+}
+
+button.stream-pick-btn:hover {
+  background-color: $hover;
+}
+
+.stream-dot {
+  font-size: 10px;
+  color: $fg-faint;
+}
+
+.stream-dot.active {
+  color: $fg;
+}
+
+.stream-app {
+  font-size: 12px;
+  font-weight: bold;
+  color: $fg;
+}
+
+.stream-state {
+  font-size: 10px;
+  color: $fg-dim;
+}
+
+.stream-title {
+  font-size: 11px;
+  color: $fg-dim;
+  padding-left: 14px;
+}
+
+button.stream-mute-btn {
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 7px;
+  background-color: rgba(255, 255, 255, 0.06);
+  transition: background-color 100ms ease;
+}
+
+button.stream-mute-btn:hover {
+  background-color: $hover;
+}
+
+button.stream-mute-btn.is-muted {
+  background-color: rgba(255, 123, 123, 0.22);
+}
+
+.stream-vol-row {
+  padding: 0 4px 0 14px;
+}
+
+.stream-vol-bar trough {
+  min-height: 3px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.stream-vol-bar progress {
+  min-height: 3px;
+  border-radius: 999px;
+  background-color: rgba(230, 230, 230, 0.55);
+}
+
+.stream-card.selected .stream-vol-bar progress {
+  background-color: $fg;
+}
+
+.stream-vol-num {
+  font-size: 11px;
+  color: $fg-dim;
+  min-width: 30px;
+}
+
+.media-vol-footer {
+  border-top: 1px solid $line;
+  padding: 8px 4px 0 4px;
+  margin-top: 2px;
+}
+
+.media-vol-caption {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg-dim;
+}
+
+.media-footer-scale {
+  min-width: 330px;
+  padding: 2px 4px;
+}
+
+// ---------------- Календарь ----------------
+// Размеры заданы явно у каждого элемента: в eww 0.5 `space-evenly`
+// по умолчанию включает homogeneous-боксы, из-за чего элементы
+// растягивались на всю высоту окна.
+
+.calendar-popup {
+  padding: 10px 12px;
+  border-radius: 13px;
+}
+
+// --- Шапка: иконки навигации + месяц ---
+button.cal-nav,
+button.cal-close {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  transition: background-color 100ms ease;
+}
+
+button.cal-nav:hover,
+button.cal-close:hover {
+  background-color: $hover;
+}
+
+.cal-ico {
+  color: $fg-dim;
+  opacity: 0.8;
+}
+
+button.cal-nav:hover .cal-ico,
+button.cal-close:hover .cal-ico {
+  opacity: 1;
+}
+
+button.cal-title {
+  padding: 4px 8px;
+  border-radius: 7px;
+  transition: background-color 100ms ease;
+}
+
+button.cal-title:hover {
+  background-color: $hover;
+}
+
+.cal-title-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: $fg;
+}
+
+// --- Дни недели ---
+.cal-wd {
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 0.3px;
+  color: $fg-dim;
+  padding-bottom: 2px;
+}
+
+.cal-wd-weekend {
+  color: $fg-faint;
+}
+
+// --- Сетка дней ---
+.cal-grid {
+  padding: 0;
+}
+
+.cal-day {
+  font-size: 13px;
+  min-height: 30px;
+  min-width: 29px;
+  border-radius: 7px;
+  color: $fg;
+}
+
+.cal-day.weekend {
+  color: $fg-dim;
+}
+
+.cal-day.other {
+  color: $fg-faint;
+}
+
+.cal-day.today {
+  background-color: $accent;
+  color: $accent-fg;
+  font-weight: bold;
+}
+
+// --- Кнопка «Сегодня» ---
+button.cal-today {
+  font-size: 12px;
+  color: $fg-dim;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 7px;
+  padding: 5px 0;
+  margin-top: 3px;
+}
+
+button.cal-today:hover {
+  background-color: $hover;
+  color: $fg;
+}
+
+
+// ---------------- Воркспейсы Niri ----------------
+
+@keyframes ws-urgent-pulse {
+  0%   { background-color: rgba(255, 123, 123, 0.22); }
+  50%  { background-color: rgba(255, 123, 123, 0.48); }
+  100% { background-color: rgba(255, 123, 123, 0.22); }
+}
+
+.ws-pill {
+  padding: 0 5px;
+}
+
+button.ws-btn {
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 6px;
+  transition: min-width 210ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.ws-btn label {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg-faint;
+  transition: color 160ms ease;
+}
+
+button.ws-btn.occupied {
+  min-width: 22px;
+}
+
+button.ws-btn.occupied label {
+  color: $fg-dim;
+}
+
+button.ws-btn:hover {
+  background-color: $hover;
+  min-width: 24px;
+}
+
+button.ws-btn:hover label {
+  color: $fg;
+}
+
+button.ws-btn.active {
+  min-width: 34px;
+  background-color: $accent;
+}
+
+button.ws-btn.active label {
+  color: $accent-fg;
+}
+
+button.ws-btn.urgent {
+  animation: ws-urgent-pulse 1.3s ease-in-out infinite;
+}
+
+button.ws-btn.urgent label {
+  color: $warn;
+}
+
+// ---------------- Микрофон активен ----------------
+
+@keyframes mic-pulse {
+  0%   { background-color: rgba(255, 123, 123, 0.18); border-color: rgba(255, 123, 123, 0.42); }
+  50%  { background-color: rgba(255, 123, 123, 0.38); border-color: rgba(255, 123, 123, 0.85); }
+  100% { background-color: rgba(255, 123, 123, 0.18); border-color: rgba(255, 123, 123, 0.42); }
+}
+
+button.pill-btn.mic-live {
+  background-color: rgba(255, 123, 123, 0.24);
+  border: 1px solid rgba(255, 123, 123, 0.55);
+  animation: mic-pulse 1.8s ease-in-out infinite;
+}
+
+button.pill-btn.mic-live:hover {
+  background-color: rgba(255, 123, 123, 0.36);
+}
+
+// ---------------- Системный трей и уведомления ----------------
+
+.tray-pill {
+  padding: 0 8px;
+  background-color: rgba(16, 16, 18, 0.78);
+}
+
+.tray {
+  padding: 0;
+}
+
+.tray menu {
+  background-color: $glass-pop;
+  border: 1px solid $line;
+  border-radius: 10px;
+  padding: 4px;
+}
+
+.tray menuitem {
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+
+.tray menuitem:hover {
+  background-color: $hover;
+}
+
+button.notif-pill {
+  padding: 0 8px;
+}
+
+.notif-count {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg;
+}
+
+button.notif-pill.dnd .notif-count {
+  color: $fg-dim;
+}
+
+// ---------------- Подложка и общие элементы попапов ----------------
+
+.popup-backdrop {
+  background-color: transparent;
+}
+
+.bat-popup,
+.power-popup {
+  padding: 12px 13px;
+  border-radius: 13px;
+}
+
+.pop-card {
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid $line;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.pop-k {
+  font-size: 11px;
+  color: $fg-dim;
+}
+
+.pop-v {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg;
+}
+
+.pop-section {
+  font-size: 11px;
+  font-weight: bold;
+  color: $fg-dim;
+  margin-top: 2px;
+}
+
+button.pop-row-btn {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid $line;
+  border-radius: 8px;
+  padding: 7px 10px;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              padding 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.pop-row-btn label {
+  font-size: 12px;
+  color: $fg;
+}
+
+button.pop-row-btn .pop-row-sub {
+  font-size: 11px;
+  color: $fg-dim;
+}
+
+button.pop-row-btn:hover {
+  background-color: $hover;
+  border-color: rgba(255, 255, 255, 0.22);
+  padding-left: 13px;
+}
+
+button.pop-row-btn.active {
+  background-color: $accent;
+  border-color: $accent;
+}
+
+button.pop-row-btn.active label,
+button.pop-row-btn.active .pop-row-sub,
+button.pop-row-btn.active .stream-dot {
+  color: $accent-fg;
+  font-weight: bold;
+}
+
+button.pop-row-btn.danger-btn {
+  border-color: rgba(255, 123, 123, 0.28);
+}
+
+button.pop-row-btn.danger-btn label {
+  color: $warn;
+}
+
+button.pop-row-btn.danger-btn:hover {
+  background-color: rgba(255, 123, 123, 0.22);
+}
+
+button.pop-seg-btn {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid $line;
+  border-radius: 8px;
+  padding: 6px 4px;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.pop-seg-btn label {
+  font-size: 12px;
+  font-weight: bold;
+  color: $fg-dim;
+}
+
+button.pop-seg-btn:hover {
+  background-color: $hover;
+}
+
+button.pop-seg-btn:hover label {
+  color: $fg;
+}
+
+button.pop-seg-btn.active {
+  background-color: $accent;
+  border-color: $accent;
+}
+
+button.pop-seg-btn.active label {
+  color: $accent-fg;
+}
+
+.pop-timer-banner {
+  background-color: rgba(255, 207, 123, 0.12);
+  border: 1px solid rgba(255, 207, 123, 0.35);
+  border-radius: 9px;
+  padding: 6px 9px;
+}
+
+button.pop-cancel-btn {
+  background-color: rgba(255, 207, 123, 0.22);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+button.pop-cancel-btn label {
+  font-size: 11px;
+  font-weight: bold;
+  color: #ffcf7b;
+}
+
+button.pop-cancel-btn:hover {
+  background-color: rgba(255, 207, 123, 0.34);
+}
+
+.pop-timer-input {
+  background-color: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  padding: 5px 6px;
+  font-size: 12px;
+  font-weight: bold;
+  color: $fg;
+  caret-color: $fg;
+  min-width: 40px;
+}
+
+.pop-timer-input:focus {
+  border-color: $fg;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+// ---------------- Ночной свет и OSD ----------------
+
+.night-btn.active {
+  background-color: rgba(255, 208, 138, 0.16);
+}
+
+.osd-pill {
+  background-color: $glass-pop;
+  border: 1px solid $line;
+  border-radius: $pop-radius;
+  padding: 10px 14px;
+}
+
+button.osd-icon-btn {
+  padding: 4px;
+  border-radius: 8px;
+}
+
+button.osd-icon-btn:hover {
+  background-color: $hover;
+}
+
+.osd-scale trough {
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.osd-scale highlight {
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: $accent;
+}
+
+.osd-scale slider {
+  min-width: 12px;
+  min-height: 12px;
+  margin: -3px 0;
+  border-radius: 999px;
+  background-color: $fg;
+}
+
+.osd-pill.is-muted .osd-scale highlight,
+.osd-pill.is-muted .osd-scale slider {
+  background-color: rgba(230, 230, 230, 0.35);
+}
+
+.osd-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: $fg;
+  min-width: 36px;
+}
+
+.osd-pill.is-muted .osd-text {
+  color: $fg-dim;
+}
+
+// Правила активного макета и пользовательские оверрайды темы
+@import "layout.scss";

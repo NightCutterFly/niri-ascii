@@ -1,0 +1,1124 @@
+;; ==========================================
+;; Arch Linux + Niri | Eww
+;; Монохромная полупрозрачная панель
+;; ==========================================
+;;
+;; ВАЖНО про space-evenly:
+;;   в eww 0.5 этот параметр включает GtkBox::set_homogeneous(true),
+;;   и по умолчанию он ИМЕННО true. Поэтому у всех ВЕРТИКАЛЬНЫХ box'ов
+;;   стоит :space-evenly false.
+
+;; ==================== Потоки (deflisten, 0% CPU в простое) ====================
+
+(deflisten workspaces
+  :initial `[]`
+  "~/.config/eww/scripts/niri-workspaces.py")
+
+(deflisten notif_state
+  :initial `{"text":"0","alt":"none","class":"none"}`
+  "swaync-client -swb")
+
+;; ==================== Редкие страховочные опросы ====================
+;; Основное обновление звука, микрофона, яркости, раскладки и медиа
+;; идёт мгновенно по событиям из watch.sh и mpris-watch.sh.
+
+(defpoll date_text
+  :interval "60s"
+  "~/.config/eww/scripts/bar-tick.sh")
+
+(defpoll volume_level
+  :interval "60s"
+  "~/.config/eww/scripts/volume.sh")
+
+(defpoll volume_muted
+  :interval "60s"
+  "~/.config/eww/scripts/volume-mute.sh")
+
+(defpoll mic_muted
+  :interval "60s"
+  "~/.config/eww/scripts/mic-mute.sh")
+
+(defvar mic_in_use "false")
+
+(deflisten keyboard_layout
+  :initial "EN"
+  "~/.config/eww/scripts/niri-layout.py")
+
+(defpoll brightness_level
+  :interval "60s"
+  "~/.config/eww/scripts/brightness.sh")
+
+(defpoll battery_info
+  :interval "10s"
+  :initial `{"level":"--","state":"Unknown","icon":"__USER_HOME__/.config/eww/icons/battery-normal.svg"}`
+  "~/.config/eww/scripts/battery.sh json")
+
+;; Раз в 10 с: пишет замер расхода, обновляет battery_estimate и печатает профиль.
+(defpoll power_profile
+  :interval "10s"
+  "~/.config/eww/scripts/power-stats.py bar-sync")
+
+(defvar battery_estimate "—")
+
+(defpoll wifi_status
+  :interval "10s"
+  "~/.config/eww/scripts/wifi.sh status")
+
+(defpoll bluetooth_status
+  :interval "20s"
+  "~/.config/eww/scripts/bluetooth.sh status")
+
+;; Системные метрики: загрузка и температура CPU/GPU, занятая память.
+(defpoll sys_stats
+  :interval "4s"
+  "~/.config/eww/scripts/sys-stats.sh")
+
+;; Источники звука (PipeWire + MPRIS): обновляет scripts/audio-streams.py
+(defpoll media_label
+  :interval "30s"
+  "~/.config/eww/scripts/audio-streams.py poll")
+
+(defvar media_status "")
+(defvar media_muted "false")
+(defvar media_active_sid "")
+(defvar media_active_vol "100")
+(defvar media_active_app "")
+(defvar media_count "0")
+(defvar media_mode "auto")
+(defvar media_streams `[]`)
+
+;; Сколько осталось до выключения по таймеру (пусто, если таймера нет).
+(defpoll shutdown_left
+  :interval "15s"
+  "~/.config/eww/scripts/shutdown-timer.sh label")
+
+;; Календарь (состояние меняет scripts/cal-popup.py)
+(defvar cal_title "")
+(defvar cal_grid `[]`)
+
+;; Попап батареи: eww опрашивает ТОЛЬКО пока окно battery-popup открыто (0% CPU когда закрыто)
+(defpoll bat_pop
+  :interval "2s"
+  :initial `{"charge":"—","health":"—","limit":"","limit_label":"—","power":"—","gpu_label":"GPU","gpu":"—","profile":"balanced","has_asusctl":true,"est_eco":"","est_bal":"","est_perf":""}`
+  "~/.config/eww/scripts/battery-popup.py json")
+
+;; Значения, которые подставляются в поля ввода (см. open-value-input.sh)
+(defvar brightness_input "")
+(defvar volume_input "")
+(defvar timer_input_open "false")
+(defvar timer_input "")
+
+;; Ночной свет (wlsunset) и OSD-индикатор поверх фуллскрина
+(defpoll night_light
+  :interval "60s"
+  :initial "off"
+  "~/.config/eww/scripts/night-light.sh status")
+(defvar osd_kind "volume")
+(defvar osd_icon "__USER_HOME__/.config/eww/icons/audio.svg")
+(defvar osd_val "0")
+(defvar osd_text "0%")
+(defvar osd_ascii "[░░░░░░░░░░]")
+(defvar osd_muted "false")
+(defvar ascii_mode "off")
+(defvar ui_lang "ru")
+(defvar media_eq "")
+(defvar bar_mode "full")
+(defvar media_limit 18)
+(defvar scale_w 68)
+(defvar popup_rev false)
+(defvar osd_rev false)
+
+;; ==================== Виджеты панели ====================
+
+(defwidget workspaces_control []
+  (eventbox
+    :onscroll "if [ '{}' = 'up' ]; then niri msg action focus-workspace-up; else niri msg action focus-workspace-down; fi"
+    (box
+      :class "pill ws-pill"
+      :orientation "h"
+      :space-evenly false
+      :spacing 3
+      :valign "center"
+      (for ws in workspaces
+        (button
+          :class {"ws-btn" + (ws.active ? " active" : ws.occupied ? " occupied" : "") + (ws.urgent ? " urgent" : "")}
+          :tooltip "Рабочий стол ${ws.idx}"
+          :onclick "niri msg action focus-workspace ${ws.idx}"
+          (label :class "ws-idx" :text {ascii_mode == "off" ? ws.idx : (ws.active ? "▸0${ws.idx}" : (ws.occupied ? "0${ws.idx}" : "·${ws.idx}"))}))))))
+
+(defwidget brightness_control []
+  (eventbox
+    :onscroll "~/.config/eww/scripts/set-level.sh brightness {}"
+    (box
+      :class "pill level-pill"
+      :orientation "h"
+      :space-evenly false
+      :spacing 7
+      :valign "center"
+      (image :class "ico" :path "__USER_HOME__/.config/eww/icons/brightness.svg" :image-width 17 :image-height 17)
+      (scale
+        :class "slim-scale"
+        :width scale_w
+        :hexpand false
+        :min 1
+        :max 101
+        :round-digits 0
+        :timeout "80ms"
+        :value {brightness_level == "" ? "1" : brightness_level}
+        :onchange "~/.config/eww/scripts/set-level.sh brightness {}"
+        :active true)
+      (button
+        :class "level-num-btn"
+        :tooltip "Ввести значение (или скролл по виджету)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/open-value-input.sh brightness"
+        (label :class "level-num" :text brightness_level))
+      (button
+        :class {night_light == "on" ? "pill-btn mini night-btn active" : "pill-btn mini night-btn"}
+        :tooltip {night_light == "on" ? "Ночной свет: ВКЛ (ЛКМ — выкл, ПКМ — авто)" : night_light == "auto" ? "Ночной свет: Авто по закату (ЛКМ — вкл сейчас)" : "Ночной свет: ВЫКЛ (ЛКМ — вкл, ПКМ — авто)"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/night-light.sh toggle"
+        :onrightclick "~/.config/eww/scripts/night-light.sh auto"
+        (image
+          :class "ico"
+          :path {night_light == "on" ? "__USER_HOME__/.config/eww/icons/night-light-on.svg" : "__USER_HOME__/.config/eww/icons/night-light.svg"}
+          :image-width 14
+          :image-height 14)))))
+
+;; Звук: значок = мут (ПКМ — pavucontrol), ⌄ = выбор устройства, справа микрофон
+(defwidget volume_control []
+  (eventbox
+    :onscroll "~/.config/eww/scripts/set-level.sh volume {}"
+    (box
+      :class "pill level-pill"
+      :orientation "h"
+      :space-evenly false
+      :spacing 5
+      :valign "center"
+      (button
+        :class "pill-btn"
+        :tooltip "Звук: клик — мут, ПКМ — pavucontrol"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/toggle-mute.sh sink"
+        :onrightclick "setsid -f pavucontrol >/tmp/pavucontrol.log 2>&1 </dev/null"
+        (image
+          :class "ico"
+          :path {volume_muted == "muted" ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
+          :image-width 17
+          :image-height 17))
+      (scale
+        :class "slim-scale"
+        :width scale_w
+        :hexpand false
+        :min 0
+        :max 101
+        :round-digits 0
+        :timeout "80ms"
+        :value {volume_level == "" ? "0" : volume_level}
+        :onchange "~/.config/eww/scripts/set-level.sh volume {}")
+      (button
+        :class "level-num-btn"
+        :tooltip "Ввести значение (или скролл по виджету)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/open-value-input.sh volume"
+        (label
+          :class {volume_muted == "muted" ? "level-num dim" : "level-num"}
+          :text volume_level))
+      (button
+        :class "pill-btn mini"
+        :tooltip "Выбрать устройство вывода"
+        :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >/tmp/rofi-audio.log 2>&1 </dev/null"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/chevron.svg" :image-width 10 :image-height 10))
+      (box :class "divider")
+      (button
+        :class {mic_in_use == "true" && mic_muted != "muted" ? "pill-btn mic-live" : "pill-btn"}
+        :tooltip {mic_in_use == "true" ? "Микрофон сейчас используется! Клик — мут" : "Микрофон: клик — мут"}
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/toggle-mute.sh source"
+        (image
+          :class "ico"
+          :path {mic_muted == "muted" ? "__USER_HOME__/.config/eww/icons/mic-muted.svg" : "__USER_HOME__/.config/eww/icons/mic.svg"}
+          :image-width 17
+          :image-height 17)))))
+
+(defwidget net_control []
+  (box
+    :class "pill"
+    :orientation "h"
+    :space-evenly false
+    :spacing 2
+    :valign "center"
+    (button
+      :class "pill-btn"
+      :tooltip wifi_status
+      :onclick "setsid -f bash -c '~/.config/eww/scripts/rofi-wifi.sh >/tmp/rofi-wifi-eww.log 2>/tmp/rofi-wifi-eww.err </dev/null' >/dev/null 2>&1 </dev/null"
+      :onrightclick "setsid -f kitty --title nmtui -e sudo nmtui >/tmp/nmtui-eww.log 2>&1 </dev/null"
+      (image
+        :class {wifi_status == "Включён · нет подключения" ? "ico dim" : "ico"}
+        :path {matches(wifi_status, "^Провод") ? "__USER_HOME__/.config/eww/icons/ethernet.svg" : wifi_status == "Выключен" ? "__USER_HOME__/.config/eww/icons/wifi-off.svg" : "__USER_HOME__/.config/eww/icons/wifi.svg"}
+        :image-width 17
+        :image-height 17))
+    (box :class "divider")
+    (button
+      :class "pill-btn"
+      :tooltip bluetooth_status
+      :onclick "setsid -f bash -c '~/.config/eww/scripts/rofi-bluetooth.sh >/tmp/rofi-bluetooth-eww.log 2>/tmp/rofi-bluetooth-eww.err </dev/null' >/dev/null 2>&1 </dev/null"
+      :onrightclick "setsid -f blueman-manager >/tmp/blueman-eww.log 2>&1 </dev/null"
+      (image
+        :class "ico"
+        :path {bluetooth_status == "Выключен" ? "__USER_HOME__/.config/eww/icons/bluetooth-off.svg" : "__USER_HOME__/.config/eww/icons/bluetooth.svg"}
+        :image-width 17
+        :image-height 17))))
+
+(defwidget sys_stats_control []
+  (button
+    :class "pill stats-pill"
+    :tooltip "Загрузка и температура. Клик — системный монитор"
+    :timeout "4s"
+    :onclick "~/.config/eww/scripts/open-sysmon.sh"
+    (box
+      :orientation "h"
+      :space-evenly false
+      :spacing 5
+      :valign "center"
+      (image :class "ico" :path "__USER_HOME__/.config/eww/icons/stats.svg" :image-width 14 :image-height 14)
+      (label :class "stats-text" :text sys_stats))))
+
+(defwidget media_control []
+  (box
+    :class "pill media-pill"
+    :orientation "h"
+    :space-evenly false
+    :spacing 2
+    :valign "center"
+    (button
+      :class "pill-btn mini"
+      :tooltip "Предыдущий трек"
+      :timeout "3s"
+      :onclick "~/.config/eww/scripts/audio-streams.py action prev"
+      (image :class "ico" :path "__USER_HOME__/.config/eww/icons/prev.svg" :image-width 12 :image-height 12))
+    (button
+      :class "pill-btn"
+      :tooltip {media_status == "Playing" ? "Пауза" : "Воспроизвести"}
+      :timeout "3s"
+      :onclick "~/.config/eww/scripts/audio-streams.py action play"
+      (image
+        :class "ico"
+        :path {media_status == "Playing" ? "__USER_HOME__/.config/eww/icons/pause.svg" : "__USER_HOME__/.config/eww/icons/play.svg"}
+        :image-width 13
+        :image-height 13))
+    (button
+      :class "pill-btn mini"
+      :tooltip "Следующий трек"
+      :timeout "3s"
+      :onclick "~/.config/eww/scripts/audio-streams.py action next"
+      (image :class "ico" :path "__USER_HOME__/.config/eww/icons/next.svg" :image-width 12 :image-height 12))
+    (button
+      :class "media-select-btn"
+      :tooltip {media_label == "" ? "ЛКМ — список приложений со звуком · ПКМ — мут текущего" : "${media_label} · ЛКМ — список · ПКМ — мут"}
+      :timeout "3s"
+      :onclick "~/.config/eww/scripts/popup-ctl.sh toggle media-popup"
+      :onrightclick "~/.config/eww/scripts/audio-streams.py mute-current"
+      (box
+        :orientation "h"
+        :space-evenly false
+        :spacing 5
+        :valign "center"
+        (image
+          :visible {media_muted == "true"}
+          :class "ico dim"
+          :path "__USER_HOME__/.config/eww/icons/audio-muted.svg"
+          :image-width 13
+          :image-height 13)
+        (label
+          :visible {ascii_mode != "off" && media_eq != "" && media_status == "Playing" && media_muted != "true"}
+          :class "media-eq"
+          :text media_eq)
+        (label
+          :visible {media_label != "" && media_limit > 0}
+          :class {media_muted == "true" ? "media-title dim" : "media-title"}
+          :limit-width media_limit
+          :truncate true
+          :text {media_label == "" ? "" : media_label})
+        (label
+          :visible {media_count != "" && media_count != "0" && media_count != "1"}
+          :class "media-count"
+          :text media_count)
+        (image
+          :class "ico dim"
+          :path "__USER_HOME__/.config/eww/icons/chevron.svg"
+          :image-width 9
+          :image-height 9)))))
+
+(defwidget notif_control []
+  (button
+    :class {matches(notif_state.alt, "dnd") ? "pill notif-pill dnd" : "pill notif-pill"}
+    :tooltip "Уведомления: ЛКМ — открыть, ПКМ — «Не беспокоить»"
+    :onclick "swaync-client -t -sw"
+    :onrightclick "swaync-client -d -sw"
+    (box
+      :orientation "h"
+      :space-evenly false
+      :spacing 5
+      :valign "center"
+      (image
+        :class {matches(notif_state.alt, "dnd") ? "ico dim" : "ico"}
+        :path {matches(notif_state.alt, "dnd") ? "__USER_HOME__/.config/eww/icons/bell-dnd.svg" : "__USER_HOME__/.config/eww/icons/bell.svg"}
+        :image-width 15
+        :image-height 15)
+      (label
+        :visible {notif_state.text != "" && notif_state.text != "0"}
+        :class "notif-count"
+        :text {notif_state.text}))))
+
+;; ---------------- BAR ----------------
+
+(defwidget bar_widget []
+  (centerbox
+    :class "bar"
+    :orientation "h"
+
+    ;; Left
+    (box
+      :class "bar-left"
+      :halign "start"
+      :orientation "h"
+      :space-evenly false
+      :spacing 6
+      :valign "center"
+      (workspaces_control)
+      (brightness_control)
+      (volume_control)
+      (net_control)
+      (media_control))
+
+    ;; Center
+    (button
+      :class "pill clock-button"
+      :halign "center"
+      :tooltip "Календарь"
+      :timeout "4s"
+      :onclick "~/.config/eww/scripts/popup-ctl.sh toggle calendar"
+      (box
+        :orientation "h"
+        :space-evenly false
+        :spacing 8
+        :valign "center"
+        (label :class "clock" :text {ascii_mode == "off" ? formattime(EWW_TIME, "%H:%M") : "╡ ${formattime(EWW_TIME, '%H:%M')} ▪"})
+        (label :visible {bar_mode != "compact"} :class "date" :text {ascii_mode == "off" ? date_text : "${date_text} ╞"})))
+
+    ;; Right
+    (box
+      :class "bar-right"
+      :halign "end"
+      :orientation "h"
+      :space-evenly false
+      :spacing 6
+      :valign "center"
+
+      (box
+        :class "pill tray-pill"
+        :valign "center"
+        (systray
+          :class "tray"
+          :spacing 8
+          :icon-size 16
+          :prepend-new true))
+
+      (notif_control)
+
+      (button
+        :class "pill layout-button"
+        :timeout "2s"
+        :onclick "~/.config/eww/scripts/switch-layout.sh"
+        (label :class "layout-label" :text {ascii_mode == "off" ? keyboard_layout : "[${keyboard_layout}]"}))
+
+      (button
+        :class {shutdown_left == "" ? "shutdown-pill shutdown-pill-off" : "pill shutdown-pill"}
+        :tooltip "Выключение по таймеру. Нажми — управлять"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle power-popup"
+        (label :class "shutdown-left-text" :text shutdown_left))
+
+      (button
+        :class {"pill battery-pill " + (battery_info.state == "Charging" ? "battery-charging" : battery_info.state == "Full" ? "battery-full" : "battery-discharging")}
+        :tooltip "Батарея, режим питания, лимит зарядки (ПКМ — Rofi)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle battery-popup"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-battery.sh >/tmp/rofi-battery.log 2>&1 </dev/null"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 5
+          :valign "center"
+          (image :class "ico" :path {battery_info.icon == "" ? "__USER_HOME__/.config/eww/icons/battery-normal.svg" : battery_info.icon} :image-width 19 :image-height 19)
+          (label :class "battery-text" :text {battery_info.level})
+          (label
+            :visible {battery_estimate != "—" && battery_estimate != "" && bar_mode == "full"}
+            :class "battery-est"
+            :text {battery_estimate == "—" ? "" : battery_estimate})
+          (label
+            :class {"battery-profile " + (power_profile == "power-saver" ? "profile-eco" : power_profile == "performance" ? "profile-perf" : "profile-bal")}
+            :text {ascii_mode == "off" ? (power_profile == "power-saver" ? "ECO" : power_profile == "performance" ? "PERF" : "BAL") : (power_profile == "power-saver" ? "[ECO]" : power_profile == "performance" ? "[PERF]" : "[BAL]")})
+        )
+      )
+
+      (sys_stats_control)
+
+      (button
+        :class "pill theme-pill"
+        :tooltip "Настройки (ЛКМ — Theme Hub · ПКМ — Гид и шпаргалка)"
+        :onclick "setsid -f ~/.config/theme-hub/launch.sh </dev/null >/dev/null 2>&1"
+        :onrightclick "setsid -f python3 ~/.config/theme-hub/welcome.py </dev/null >/dev/null 2>&1"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/theme.svg" :image-width 16 :image-height 16))
+
+      (button
+        :class "pill power-pill"
+        :tooltip "Питание и таймер (ПКМ — Rofi)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle power-popup"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-power.sh >/tmp/rofi-power-eww.log 2>/tmp/rofi-power-eww.err </dev/null"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/power.svg" :image-width 17 :image-height 17)))))
+
+;; ---------------- WINDOWS TASKBAR (нижний таскбар) ----------------
+
+(defwidget taskbar_widget []
+  (box
+    :class "bar win-taskbar"
+    :orientation "h"
+    :space-evenly false
+
+    ;; Левый угол: Питание + Пуск + Воркспейсы + Медиа
+    (box
+      :class "bar-left"
+      :halign "start"
+      :orientation "h"
+      :space-evenly false
+      :spacing 4
+      :valign "center"
+
+      (button
+        :class "pill power-pill"
+        :tooltip "Питание и таймер (ПКМ — Rofi)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle power-popup"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-power.sh >/tmp/rofi-power-eww.log 2>/tmp/rofi-power-eww.err </dev/null"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/power.svg" :image-width 17 :image-height 17))
+
+      (button
+        :class "win-start-btn"
+        :tooltip "Пуск — приложения (Mod+D)"
+        :onclick "setsid -f ~/.config/rofi/launchers/type-7/launcher.sh </dev/null >/dev/null 2>&1"
+        (label :class "win-start-icon" :text "⊞"))
+
+      (box :class "win-sep")
+      (workspaces_control)
+      (box :class "win-sep")
+      (media_control))
+
+    ;; Центр: свободное пространство панели задач (гибкий распор без сжатия краёв)
+    (box :class "win-center-spacer" :hexpand true)
+
+    ;; Правый угол: системный трей + часы/дата в самом углу
+    (box
+      :class "bar-right"
+      :halign "end"
+      :orientation "h"
+      :space-evenly false
+      :spacing 3
+      :valign "center"
+
+      ;; Монитор ресурсов — компактная иконка, полные метрики в подсказке при наведении
+      (button
+        :class "pill"
+        :tooltip "Монитор системы · ${sys_stats}"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/open-sysmon.sh"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/stats.svg" :image-width 15 :image-height 15))
+
+      (box :class "win-sep")
+      (brightness_control)
+      (volume_control)
+      (net_control)
+
+      (box
+        :class "pill tray-pill"
+        :valign "center"
+        (systray
+          :class "tray"
+          :spacing 7
+          :icon-size 16
+          :prepend-new true))
+
+      ;; Батарея в стиле Windows: только иконка + процент (профиль и прогноз — в подсказке и попапе)
+      (button
+        :class {"pill battery-pill " + (battery_info.state == "Charging" ? "battery-charging" : battery_info.state == "Full" ? "battery-full" : "battery-discharging")}
+        :tooltip "Батарея ${battery_info.level} · ${power_profile == 'power-saver' ? 'ECO' : power_profile == 'performance' ? 'PERF' : 'BAL'} · ${battery_estimate} (ЛКМ — попап, ПКМ — Rofi)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle battery-popup"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-battery.sh >/tmp/rofi-battery.log 2>&1 </dev/null"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 4
+          :valign "center"
+          (image :class "ico" :path {battery_info.icon == "" ? "__USER_HOME__/.config/eww/icons/battery-normal.svg" : battery_info.icon} :image-width 18 :image-height 18)
+          (label :class "battery-text" :text {battery_info.level})))
+
+      (button
+        :class "pill layout-button"
+        :timeout "2s"
+        :onclick "~/.config/eww/scripts/switch-layout.sh"
+        (label :class "layout-label" :text keyboard_layout))
+
+      (button
+        :class "pill theme-pill"
+        :tooltip "Настройки (ЛКМ — Theme Hub · ПКМ — Гид и шпаргалка)"
+        :onclick "setsid -f ~/.config/theme-hub/launch.sh </dev/null >/dev/null 2>&1"
+        :onrightclick "setsid -f python3 ~/.config/theme-hub/welcome.py </dev/null >/dev/null 2>&1"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/theme.svg" :image-width 16 :image-height 16))
+
+      (button
+        :class {shutdown_left == "" ? "shutdown-pill shutdown-pill-off" : "pill shutdown-pill"}
+        :tooltip "Выключение по таймеру. Нажми — управлять"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle power-popup"
+        (label :class "shutdown-left-text" :text shutdown_left))
+
+      (notif_control)
+      (box :class "win-sep")
+
+      (button
+        :class "win-clock-btn"
+        :tooltip "Календарь"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh toggle calendar"
+        (box
+          :orientation "v"
+          :space-evenly false
+          :spacing 0
+          :valign "center"
+          :halign "center"
+          (label :class "win-clock-time" :text {formattime(EWW_TIME, "%H:%M")})
+          (label :class "win-clock-date" :text {formattime(EWW_TIME, "%d.%m.%Y")}))))))
+
+;; ---------------- CALENDAR ----------------
+
+(defwidget calendar_widget []
+  (eventbox
+    :onscroll "~/.config/eww/scripts/cal-popup.py nav {}"
+    (box
+      :class "popup calendar-popup"
+      :orientation "v"
+      :spacing 6
+      :space-evenly false
+
+      (centerbox
+        :orientation "h"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 2
+          :halign "start"
+          (button
+            :class "cal-nav"
+            :tooltip "Предыдущий год"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/cal-popup.py nav prev-year"
+            (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-prev-year.svg" :image-width 14 :image-height 14))
+          (button
+            :class "cal-nav"
+            :tooltip "Предыдущий месяц"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/cal-popup.py nav prev"
+            (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-prev.svg" :image-width 15 :image-height 15)))
+        (button
+          :class "cal-title"
+          :tooltip "К текущему месяцу"
+          :timeout "4s"
+          :onclick "~/.config/eww/scripts/cal-popup.py nav today"
+          (label :class "cal-title-text" :text cal_title))
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 2
+          :halign "end"
+          (button
+            :class "cal-nav"
+            :tooltip "Следующий месяц"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/cal-popup.py nav next"
+            (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-next.svg" :image-width 15 :image-height 15))
+          (button
+            :class "cal-nav"
+            :tooltip "Следующий год"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/cal-popup.py nav next-year"
+            (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-next-year.svg" :image-width 14 :image-height 14))
+          (button
+            :class "cal-close"
+            :tooltip "Закрыть"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/popup-ctl.sh close-all"
+            (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-close.svg" :image-width 13 :image-height 13))))
+
+      (box
+        :class "cal-weekdays"
+        :orientation "h"
+        :space-evenly true
+        (label :class "cal-wd" :text {ui_lang == "en" ? "Mo" : "Пн"})
+        (label :class "cal-wd" :text {ui_lang == "en" ? "Tu" : "Вт"})
+        (label :class "cal-wd" :text {ui_lang == "en" ? "We" : "Ср"})
+        (label :class "cal-wd" :text {ui_lang == "en" ? "Th" : "Чт"})
+        (label :class "cal-wd" :text {ui_lang == "en" ? "Fr" : "Пт"})
+        (label :class "cal-wd cal-wd-weekend" :text {ui_lang == "en" ? "Sa" : "Сб"})
+        (label :class "cal-wd cal-wd-weekend" :text {ui_lang == "en" ? "Su" : "Вс"}))
+
+      (box
+        :class "cal-grid"
+        :orientation "v"
+        :spacing 2
+        :space-evenly false
+        (for week in cal_grid
+          (box
+            :orientation "h"
+            :space-evenly true
+            (for day in week
+              (label :class {day.c} :text {day.d})))))
+
+      (button
+        :class "cal-today"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/cal-popup.py nav today"
+        {ui_lang == "en" ? (ascii_mode == "off" ? "Today" : "[ TODAY ]") : (ascii_mode == "off" ? "Сегодня" : "[ СЕГОДНЯ ]")}))))
+
+;; ---------------- ИСТОЧНИКИ ЗВУКА ----------------
+
+(defwidget media_popup_widget []
+  (box
+    :class "popup media-popup"
+    :orientation "v"
+    :space-evenly false
+    :spacing 8
+
+    (centerbox
+      :orientation "h"
+      (label
+        :class "media-pop-title"
+        :halign "start"
+        :text {ui_lang == "en" ? (ascii_mode == "off" ? "Audio Streams" : "[ AUDIO STREAMS ]") : (ascii_mode == "off" ? "Источники звука" : "[ ИСТОЧНИКИ ЗВУКА ]")})
+      (box)
+      (box
+        :orientation "h"
+        :space-evenly false
+        :spacing 4
+        :halign "end"
+        (button
+          :class {media_mode == "auto" ? "media-auto-btn active" : "media-auto-btn"}
+          :tooltip "Автоматически показывать активное приложение"
+          :timeout "3s"
+          :onclick "~/.config/eww/scripts/audio-streams.py auto"
+          {ui_lang == "en" ? "Auto" : "Авто"})
+        (button
+          :class "cal-close"
+          :tooltip "Закрыть (Esc)"
+          :timeout "3s"
+          :onclick "~/.config/eww/scripts/popup-ctl.sh close-all"
+          (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-close.svg" :image-width 13 :image-height 13))))
+
+    (label
+      :visible {arraylength(media_streams) == 0}
+      :class "media-empty"
+      :text "Сейчас нет приложений со звуком")
+
+    (scroll
+      :visible {arraylength(media_streams) > 0}
+      :class "media-scroll"
+      :hscroll false
+      :vscroll true
+      :vexpand true
+      (box
+        :class "media-list"
+        :orientation "v"
+        :space-evenly false
+        :spacing 6
+        :valign "start"
+        (for s in media_streams
+          (box
+            :class {"stream-card" + (s.selected ? " selected" : "") + (s.muted ? " muted" : "")}
+            :orientation "v"
+            :space-evenly false
+            :spacing 4
+            (box
+              :orientation "h"
+              :space-evenly false
+              :spacing 6
+              :valign "center"
+              (button
+                :class "stream-pick-btn"
+                :hexpand true
+                :tooltip "Выбрать для панели и регулировки громкости"
+                :timeout "3s"
+                :onclick "~/.config/eww/scripts/audio-streams.py select ${s.key}"
+                (box
+                  :orientation "v"
+                  :space-evenly false
+                  :spacing 1
+                  :halign "fill"
+                  (box
+                    :orientation "h"
+                    :space-evenly false
+                    :spacing 6
+                    :halign "start"
+                    (label
+                      :class {s.selected ? "stream-dot active" : "stream-dot"}
+                      :text {ascii_mode == "off" ? (s.selected ? "●" : "○") : (s.selected ? "▸" : "·")})
+                    (label
+                      :class "stream-app"
+                      :limit-width 20
+                      :truncate true
+                      :text {s.app})
+                    (label
+                      :class "stream-state"
+                      :text {s.state}))
+                  (label
+                    :class "stream-title"
+                    :halign "start"
+                    :limit-width 34
+                    :truncate true
+                    :text {s.title})))
+              (button
+                :visible {s.has_sid}
+                :class {s.muted ? "stream-mute-btn is-muted" : "stream-mute-btn"}
+                :valign "center"
+                :tooltip {s.muted ? "Включить звук приложения" : "Замутить приложение"}
+                :timeout "3s"
+                :onclick "~/.config/eww/scripts/audio-streams.py mute ${s.sid}"
+                (image
+                  :class "ico"
+                  :path {s.muted ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
+                  :image-width 16
+                  :image-height 16)))
+            (box
+              :visible {s.has_sid}
+              :class "stream-vol-row"
+              :orientation "h"
+              :space-evenly false
+              :spacing 8
+              :valign "center"
+              (progress
+                :class "stream-vol-bar"
+                :hexpand true
+                :value {s.sid == media_active_sid ? media_active_vol : s.vol})
+              (label
+                :class "stream-vol-num"
+                :text {(s.sid == media_active_sid ? media_active_vol : s.vol) + "%"}))))))
+
+    (box
+      :visible {media_active_sid != ""}
+      :class "media-vol-footer"
+      :orientation "v"
+      :space-evenly false
+      :spacing 4
+      (box
+        :orientation "h"
+        :space-evenly false
+        :spacing 6
+        (label
+          :class "media-vol-caption"
+          :halign "start"
+          :hexpand true
+          :limit-width 30
+          :truncate true
+          :text "Громкость · ${media_active_app}")
+        (label
+          :class "stream-vol-num"
+          :text "${media_active_vol}%"))
+      (scale
+        :class "slim-scale media-footer-scale"
+        :width 330
+        :hexpand false
+        :halign "center"
+        :min 0
+        :max 101
+        :round-digits 0
+        :timeout "500ms"
+        :value {media_active_vol == "" ? "0" : media_active_vol}
+        :onchange "~/.config/eww/scripts/set-stream-vol.sh ${media_active_sid} {}"))))
+
+;; ---------------- БАТАРЕЯ И ПИТАНИЕ ----------------
+
+(defwidget battery_popup_widget []
+  (box
+    :class "popup bat-popup"
+    :orientation "v"
+    :space-evenly false
+    :spacing 8
+
+    (centerbox
+      :orientation "h"
+      (label :class "media-pop-title" :halign "start" :text {ui_lang == "en" ? (ascii_mode == "off" ? "Battery & Power" : "[ BATTERY & POWER ]") : (ascii_mode == "off" ? "Батарея и питание" : "[ БАТАРЕЯ И ПИТАНИЕ ]")})
+      (box)
+      (button
+        :class "cal-close"
+        :halign "end"
+        :tooltip "Закрыть (Esc)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh close-all"
+        (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-close.svg" :image-width 13 :image-height 13)))
+
+    ;; Телеметрия
+    (box
+      :class "pop-card"
+      :orientation "v"
+      :space-evenly false
+      :spacing 4
+      (box :orientation "h" :space-evenly false
+        (label :class "pop-k" :halign "start" :hexpand true :text {ui_lang == "en" ? "Charge" : "Заряд"})
+        (label :class "pop-v" :halign "end" :text {bat_pop.charge}))
+      (box :visible {ascii_mode != "off"} :orientation "h" :space-evenly false
+        (label :class "pop-k" :halign "start" :hexpand true :text {ui_lang == "en" ? "Level" : "Уровень"})
+        (label :class "bat-ascii-bar" :halign "end" :text {bat_pop.bar == "" ? "[░░░░░░░░░░]" : bat_pop.bar}))
+      (box :orientation "h" :space-evenly false
+        (label :class "pop-k" :halign "start" :hexpand true :text {ui_lang == "en" ? "Health / Limit" : "Здоровье / Лимит"})
+        (label :class "pop-v" :halign "end" :text "${bat_pop.health} · ${bat_pop.limit_label}"))
+      (box :orientation "h" :space-evenly false
+        (label :class "pop-k" :halign "start" :hexpand true :text {ui_lang == "en" ? "Draw" : "Расход"})
+        (label :class "pop-v" :halign "end" :text {bat_pop.power}))
+      (box :orientation "h" :space-evenly false :spacing 10
+        (label :class "pop-k" :halign "start" :hexpand true :text {bat_pop.gpu_label == "" ? "GPU" : bat_pop.gpu_label})
+        (label :class "pop-v" :halign "end" :text {bat_pop.gpu})))
+
+    ;; Профили производительности (3 прямые кнопки — мгновенная реакция)
+    (label :class "pop-section" :halign "start" :text {ui_lang == "en" ? "Power Profile" : "Режим питания"})
+    (box
+      :orientation "v"
+      :space-evenly false
+      :spacing 5
+      (button
+        :class {power_profile == "power-saver" ? "pop-row-btn active" : "pop-row-btn"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/battery-popup.py profile power-saver"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 8
+          (label :class {power_profile == "power-saver" ? "stream-dot active" : "stream-dot"} :text {ascii_mode == "off" ? (power_profile == "power-saver" ? "●" : "○") : (power_profile == "power-saver" ? "▸" : "·")})
+          (label :class "pop-row-label" :halign "start" :hexpand true :text {ui_lang == "en" ? "Power Saver" : "Экономия"})
+          (label :class "pop-row-sub" :halign "end" :text {bat_pop.est_eco})))
+      (button
+        :class {power_profile == "balanced" ? "pop-row-btn active" : "pop-row-btn"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/battery-popup.py profile balanced"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 8
+          (label :class {power_profile == "balanced" ? "stream-dot active" : "stream-dot"} :text {ascii_mode == "off" ? (power_profile == "balanced" ? "●" : "○") : (power_profile == "balanced" ? "▸" : "·")})
+          (label :class "pop-row-label" :halign "start" :hexpand true :text {ui_lang == "en" ? "Balanced" : "Баланс"})
+          (label :class "pop-row-sub" :halign "end" :text {bat_pop.est_bal})))
+      (button
+        :class {power_profile == "performance" ? "pop-row-btn active" : "pop-row-btn"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/battery-popup.py profile performance"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 8
+          (label :class {power_profile == "performance" ? "stream-dot active" : "stream-dot"} :text {ascii_mode == "off" ? (power_profile == "performance" ? "●" : "○") : (power_profile == "performance" ? "▸" : "·")})
+          (label :class "pop-row-label" :halign "start" :hexpand true :text {ui_lang == "en" ? "Performance" : "Производительность"})
+          (label :class "pop-row-sub" :halign "end" :text {bat_pop.est_perf}))))
+
+    ;; Лимит зарядки
+    (label :class "pop-section" :halign "start" :text {ui_lang == "en" ? "Charge Limit" : "Лимит зарядки"})
+    (box
+      :orientation "h"
+      :space-evenly true
+      :spacing 6
+      (button
+        :class {bat_pop.limit == "60" ? "pop-seg-btn active" : "pop-seg-btn"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/battery-popup.py limit 60"
+        "60%")
+      (button
+        :class {bat_pop.limit == "80" ? "pop-seg-btn active" : "pop-seg-btn"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/battery-popup.py limit 80"
+        "80%")
+      (button
+        :class {bat_pop.limit == "100" ? "pop-seg-btn active" : "pop-seg-btn"}
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/battery-popup.py limit 100"
+        "100%"))
+
+    (button
+      :visible {bat_pop.has_asusctl}
+      :class "cal-today"
+      :timeout "3s"
+      :onclick "~/.config/eww/scripts/battery-popup.py oneshot"
+      "Разово зарядить до 100% (ASUS)")))
+
+;; ---------------- МЕНЮ ПИТАНИЯ И ТАЙМЕР ----------------
+
+(defwidget power_popup_widget []
+  (box
+    :class "popup power-popup"
+    :orientation "v"
+    :space-evenly false
+    :spacing 8
+
+    (centerbox
+      :orientation "h"
+      (label :class "media-pop-title" :halign "start" :text {ui_lang == "en" ? (ascii_mode == "off" ? "Power" : "[ POWER ]") : (ascii_mode == "off" ? "Питание" : "[ ПИТАНИЕ ]")})
+      (box)
+      (button
+        :class "cal-close"
+        :halign "end"
+        :tooltip "Закрыть (Esc)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/popup-ctl.sh close-all"
+        (image :class "cal-ico" :path "__USER_HOME__/.config/eww/icons/cal-close.svg" :image-width 13 :image-height 13)))
+
+    ;; Активный таймер (виден только если запущен)
+    (box
+      :visible {shutdown_left != ""}
+      :class "pop-timer-banner"
+      :orientation "h"
+      :space-evenly false
+      :spacing 8
+      (label :class "shutdown-left-text" :halign "start" :hexpand true :text shutdown_left)
+      (button
+        :class "pop-cancel-btn"
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/power-popup.sh cancel-timer"
+        {ui_lang == "en" ? "Cancel" : "Отменить"}))
+
+    ;; Быстрые пресеты таймера выключения
+    (label :class "pop-section" :halign "start" :text {ui_lang == "en" ? "Shutdown Timer" : "Таймер выключения"})
+    (box
+      :orientation "h"
+      :space-evenly true
+      :spacing 5
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 15" {ui_lang == "en" ? "15m" : "15м"})
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 30" {ui_lang == "en" ? "30m" : "30м"})
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 60" {ui_lang == "en" ? "1h" : "1ч"})
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 90" {ui_lang == "en" ? "90m" : "90м"}))
+    (box
+      :orientation "h"
+      :space-evenly true
+      :spacing 5
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 120" {ui_lang == "en" ? "2h" : "2ч"})
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 180" {ui_lang == "en" ? "3h" : "3ч"})
+      (button :class "pop-seg-btn" :timeout "3s" :onclick "~/.config/eww/scripts/power-popup.sh timer 240" {ui_lang == "en" ? "4h" : "4ч"}))
+    (button
+      :visible {timer_input_open != "true"}
+      :class "pop-seg-btn"
+      :tooltip "Ввести своё время в минутах"
+      :timeout "3s"
+      :onclick "~/.config/eww/scripts/power-popup.sh open-input"
+      {ui_lang == "en" ? "Custom…" : "Свой…"})
+    (input
+      :visible {timer_input_open == "true"}
+      :class "pop-timer-input"
+      :value timer_input
+      :timeout "3s"
+      :onaccept "~/.config/eww/scripts/power-popup.sh apply-input '{}'")
+
+    ;; Основные действия
+    (label :class "pop-section" :halign "start" :text {ui_lang == "en" ? "System" : "Система"})
+    (box
+      :orientation "v"
+      :space-evenly false
+      :spacing 5
+      (button
+        :class "pop-row-btn"
+        :timeout "3s"
+        :onclick "~/.config/eww/scripts/power-popup.sh lock"
+        {ui_lang == "en" ? "Lock Screen" : "Заблокировать"})
+      (button
+        :class "pop-row-btn"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/power-popup.sh quit"
+        {ui_lang == "en" ? "Log Out (Niri)" : "Выйти из Niri"})
+      (button
+        :class "pop-row-btn"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/power-popup.sh reboot"
+        {ui_lang == "en" ? "Reboot" : "Перезагрузить"})
+      (button
+        :class "pop-row-btn danger-btn"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/power-popup.sh poweroff"
+        {ui_lang == "en" ? "Shut Down" : "Выключить компьютер"}))))
+
+;; ---------------- МЕНЮ ТОЧНОГО ВВОДА ЗНАЧЕНИЙ ----------------
+
+(defwidget value_popup_widget [kind title icon level input_val p1 p2 p3 p4 p5]
+  (eventbox
+    :onscroll "~/.config/eww/scripts/set-level.sh ${kind} {}"
+    (box
+      :class "value-popup"
+      :orientation "v"
+      :space-evenly false
+      :spacing 8
+
+      ;; Шапка (без кнопок, чтобы фокус клавиатуры сразу вставал в input ниже)
+      (box
+        :class "value-head"
+        :orientation "h"
+        :space-evenly false
+        :spacing 7
+        :valign "center"
+        (image :class "ico" :path icon :image-width 15 :image-height 15)
+        (label :class "value-title" :halign "start" :hexpand true :text title)
+        (label :class "value-badge" :text "${level}%"))
+
+      ;; Поле ввода 0..100 + Enter
+      (box
+        :class "value-field-box"
+        :orientation "h"
+        :space-evenly false
+        :spacing 6
+        :valign "center"
+        (input
+          :class "value-input"
+          :hexpand true
+          :value input_val
+          :onaccept "~/.config/eww/scripts/set-value.sh ${kind} '{}'; ~/.config/eww/scripts/popup-ctl.sh close-all"
+          :onchange "~/.config/eww/scripts/set-value.sh ${kind} '{}'"
+          :timeout "700ms")
+        (label :class "value-unit" :text "%"))
+
+      ;; Быстрые пресеты в один клик
+      (box
+        :orientation "h"
+        :space-evenly true
+        :spacing 5
+        (button
+          :class {level == "${p1}" ? "value-chip active" : "value-chip"}
+          :timeout "2s"
+          :onclick "~/.config/eww/scripts/set-level.sh ${kind} ${p1}"
+          "${p1}%")
+        (button
+          :class {level == "${p2}" ? "value-chip active" : "value-chip"}
+          :timeout "2s"
+          :onclick "~/.config/eww/scripts/set-level.sh ${kind} ${p2}"
+          "${p2}%")
+        (button
+          :class {level == "${p3}" ? "value-chip active" : "value-chip"}
+          :timeout "2s"
+          :onclick "~/.config/eww/scripts/set-level.sh ${kind} ${p3}"
+          "${p3}%")
+        (button
+          :class {level == "${p4}" ? "value-chip active" : "value-chip"}
+          :timeout "2s"
+          :onclick "~/.config/eww/scripts/set-level.sh ${kind} ${p4}"
+          "${p4}%")
+        (button
+          :class {level == "${p5}" ? "value-chip active" : "value-chip"}
+          :timeout "2s"
+          :onclick "~/.config/eww/scripts/set-level.sh ${kind} ${p5}"
+          "${p5}%")))))
+
+;; ---------------- ОКНА (управляются макетом Theme Hub) ----------------
+(include "./windows.yuck")

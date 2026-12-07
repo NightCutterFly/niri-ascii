@@ -1,0 +1,17 @@
+{
+  "id": "tokyo-night",
+  "name": "Tokyo Night",
+  "subtitle": "Ночной киберпанк с холодным неоном",
+  "bg": "#16161e",
+  "bg_alt": "#24283b",
+  "fg": "#c0caf5",
+  "accent": "#7aa2f7",
+  "accent_fg": "#15161e",
+  "warn": "#f7768e",
+  "ansi": [
+    "#15161e", "#f7768e", "#9ece6a", "#e0af68",
+    "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+    "#414868", "#f7768e", "#9ece6a", "#e0af68",
+    "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"
+  ]
+}

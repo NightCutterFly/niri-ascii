@@ -1,0 +1,15 @@
+/* Сгенерировано Theme Hub — палитра лаунчера */
+* {
+    font:           "Noto Sans 12";
+    background:     #191b1c;
+    bg-glass:       #191b1cc2;
+    bg-alt-glass:   #2a2d2ed6;
+    background-alt: #2a2d2e;
+    foreground:     #dfecf0;
+    dim:            #dfecf08c;
+    line:           #dfecf024;
+    selected:       #8ad8ed;
+    selected-fg:    #101012;
+    active:         #8ad8ed;
+    urgent:         #ff7b7b;
+}

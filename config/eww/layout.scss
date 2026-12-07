@@ -1,0 +1,162 @@
+// Сгенерировано Theme Hub (правила макета и пользовательские оверрайды)
+// --- Стиль панели: Кибер-стекло (ASCII Cyber HUD) ---
+.bar {
+  background: transparent;
+  padding: 6px 12px 4px 12px;
+}
+.bar .pill,
+.bar button.pill {
+  background-color: $glass;
+  background-image: repeating-linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.00) 0px,
+    rgba(0, 0, 0, 0.00) 2px,
+    rgba(0, 0, 0, 0.12) 2px,
+    rgba(0, 0, 0, 0.12) 3px
+  );
+  border: 1px solid $line;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  min-height: 29px;
+}
+.bar button.pill:hover {
+  background-color: $hover;
+  border-bottom-color: $accent;
+}
+.bar button.clock-button {
+  border-color: rgba(255, 255, 255, 0.16);
+  border-bottom: 2px solid $accent;
+  padding: 0 14px;
+}
+.clock,
+.date,
+.stats-text,
+.layout-label,
+.battery-profile,
+.media-eq,
+.osd-ascii,
+.bat-ascii-bar {
+  font-family: $mono-font, "JetBrainsMono Nerd Font", monospace;
+}
+.clock {
+  letter-spacing: 0.6px;
+}
+.stats-text {
+  font-size: 12px;
+}
+.layout-label,
+.media-eq,
+.osd-ascii,
+.bat-ascii-bar {
+  color: $accent;
+}
+.media-eq {
+  font-size: 12px;
+  letter-spacing: 1px;
+  padding: 0 3px;
+}
+.osd-ascii {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+button.ws-btn {
+  border-radius: 5px;
+  min-width: 26px;
+  padding: 0 5px;
+  font-family: $mono-font, "JetBrainsMono Nerd Font", monospace;
+}
+button.ws-btn.active {
+  min-width: 38px;
+}
+.popup,
+.value-popup,
+.osd-pill {
+  background-image: repeating-linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.00) 0px,
+    rgba(0, 0, 0, 0.00) 2px,
+    rgba(0, 0, 0, 0.13) 2px,
+    rgba(0, 0, 0, 0.13) 3px
+  );
+  border: 1px solid $line;
+  border-top: 2px solid $accent;
+  box-shadow: none;
+}
+.osd-pill {
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+// Сегментированные кибер-ползунки с вертикальным неоновым курсором
+.slim-scale {
+  min-height: 18px;
+}
+.slim-scale trough {
+  min-height: 8px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.42);
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.09) 0px,
+    rgba(255, 255, 255, 0.09) 5px,
+    transparent 5px,
+    transparent 7px
+  );
+}
+.slim-scale:hover trough {
+  min-height: 8px;
+  border-color: $accent;
+}
+.slim-scale highlight {
+  border-radius: 1px;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    90deg,
+    $accent 0px,
+    $accent 5px,
+    transparent 5px,
+    transparent 7px
+  );
+}
+.slim-scale slider {
+  min-width: 5px;
+  min-height: 14px;
+  margin: -3px 0;
+  border-radius: 1px;
+  background-color: $fg;
+  box-shadow: 0 0 7px $accent;
+}
+.slim-scale:hover slider {
+  min-width: 5px;
+  min-height: 16px;
+  background-color: $accent;
+  box-shadow: 0 0 10px $accent;
+}
+.stream-vol-bar trough {
+  min-height: 5px;
+  border-radius: 2px;
+  background-color: rgba(0, 0, 0, 0.40);
+}
+.stream-vol-bar progress {
+  min-height: 5px;
+  border-radius: 2px;
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    90deg,
+    $accent 0px,
+    $accent 5px,
+    transparent 5px,
+    transparent 7px
+  );
+}
+.level-num,
+.battery-text,
+.pop-v,
+.cal-day,
+.media-pop-title {
+  font-family: $mono-font, "JetBrainsMono Nerd Font", monospace;
+}
+.media-pop-title,
+.pop-section {
+  color: $accent;
+}

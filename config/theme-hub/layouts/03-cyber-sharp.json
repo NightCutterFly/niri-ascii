@@ -1,0 +1,17 @@
+{
+  "id": "cyber-sharp",
+  "name": "Кибер-тайлинг",
+  "subtitle": "Сплошная полоса от края до края · Острые углы 0px с рамкой · Быстрый список Raycast",
+  "badge": "ВЕРХ · 0PX SHARP",
+  "bar_edge": "top",
+  "bar_height": 36,
+  "bar_style": "sharp",
+  "sharp_corners": true,
+  "rofi_style": "raycast",
+  "defaults": {
+    "gaps": 6,
+    "radius": 0,
+    "blur_passes": 0,
+    "active_border": true
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "monochrome",
+  "name": "Monochrome Glass",
+  "subtitle": "Нейтральное тёмное стекло без цветовых акцентов",
+  "bg": "#101012",
+  "bg_alt": "#202124",
+  "fg": "#e6e6e6",
+  "accent": "#e6e6e6",
+  "accent_fg": "#101012",
+  "warn": "#ff7b7b",
+  "ansi": [
+    "#18181b", "#f87171", "#4ade80", "#facc15",
+    "#60a5fa", "#c084fc", "#2dd4bf", "#d4d4d8",
+    "#52525b", "#fca5a5", "#86efac", "#fde047",
+    "#93c5fd", "#d8b4fe", "#5eead4", "#fafafa"
+  ]
+}
