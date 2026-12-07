@@ -35,6 +35,13 @@ if [[ -f "$TARGET" && ! -f "${TARGET}.bak-orig" ]]; then
   cp -a "$TARGET" "${TARGET}.bak-orig"
 fi
 
+# Страховка для чужих рабочих настроек: один раз сохраняем конфиг и env как были до установки
+for f in /etc/xray/config.json /etc/xray/subscription.env /etc/xray/subscription.url; do
+  if [[ -f "$f" && ! -f "${f}.bak-pre-helper" ]]; then
+    cp -a "$f" "${f}.bak-pre-helper"
+  fi
+done
+
 install -m 755 "$SRC" "$TARGET"
 echo "OK: установлен $TARGET"
 
@@ -74,7 +81,15 @@ fi
 
 if [[ -f "$ENV_FILE" ]]; then
   grep -q '^SYNC_MODE=' "$ENV_FILE" || echo 'SYNC_MODE="adapt"' >> "$ENV_FILE"
-  grep -q '^KEEP_FRAGMENT=' "$ENV_FILE" || echo 'KEEP_FRAGMENT="1"' >> "$ENV_FILE"
+  # Фрагментацию не навязываем: повторяем фактическое состояние текущего config.json (иначе
+  # рабочий чужой сервер без fragment ломается после обновления).
+  if ! grep -q '^KEEP_FRAGMENT=' "$ENV_FILE"; then
+    if [[ -f /etc/xray/config.json ]] && grep -q '"fragment"' /etc/xray/config.json; then
+      echo 'KEEP_FRAGMENT="1"' >> "$ENV_FILE"
+    else
+      echo 'KEEP_FRAGMENT="0"' >> "$ENV_FILE"
+    fi
+  fi
   grep -q '^AUTO_FAILOVER=' "$ENV_FILE" || echo 'AUTO_FAILOVER="1"' >> "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 fi

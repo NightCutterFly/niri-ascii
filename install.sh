@@ -109,8 +109,20 @@ done
 
 for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
   if [[ -d "$REPO_DIR/config/$d" ]]; then
+    # Личные настройки (тема, обои, GPU, VPN, брандмауэр...) переживают обновление
+    KEEP_TMP=""
+    if [[ "$d" == "theme-hub" && -d "$HOME/.config/theme-hub" ]]; then
+      KEEP_TMP="$(mktemp -d)"
+      for f in state.json system-state.json firewall-state.json wallpaper.json gamepad-calib.json gpu-state.json vpn-state.json welcome.json; do
+        [[ -f "$HOME/.config/theme-hub/$f" ]] && cp -a "$HOME/.config/theme-hub/$f" "$KEEP_TMP/" || true
+      done
+    fi
     rm -rf "$HOME/.config/$d"
     cp -a "$REPO_DIR/config/$d" "$HOME/.config/$d"
+    if [[ -n "$KEEP_TMP" ]]; then
+      cp -a "$KEEP_TMP"/. "$HOME/.config/theme-hub/" 2>/dev/null || true
+      rm -rf "$KEEP_TMP"
+    fi
   fi
 done
 

@@ -56,6 +56,27 @@ BOGUS_REMARK_RE = re.compile(
 )
 
 
+
+def keep_fragment_setting(env: dict) -> bool:
+    """
+    KEEP_FRAGMENT из subscription.env. Если параметра нет (старая установка, чужой конфиг),
+    НЕ навязываем фрагментацию: берём фактическое состояние текущего /etc/xray/config.json,
+    а при его отсутствии — выключено (фрагмент ломает часть серверов; включается тумблером в Hub).
+    """
+    v = env.get("KEEP_FRAGMENT")
+    if v is not None and str(v).strip() != "":
+        return str(v).strip() != "0"
+    try:
+        cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        for ob in cfg.get("outbounds", []):
+            fm = (ob.get("streamSettings") or {}).get("finalmask") or {}
+            if fm.get("tcp"):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def load_env() -> dict[str, str]:
     env: dict[str, str] = {}
     if not ENV_FILE.exists():
@@ -558,7 +579,7 @@ def write_status_file(
         "last_result": last_result,
         "sync_mode": env.get("SYNC_MODE", "adapt"),
         "auto_failover": env.get("AUTO_FAILOVER", "1") != "0",
-        "keep_fragment": env.get("KEEP_FRAGMENT", "1") != "0",
+        "keep_fragment": keep_fragment_setting(env),
         "node_filter": env.get("NODE_FILTER", ""),
         "pinned_key": env.get("PINNED_KEY", "") or env.get("LAST_NODE_KEY", ""),
         "has_sub_url": has_sub,
@@ -643,7 +664,7 @@ def cmd_sync(force_from_sub: bool = False) -> int:
     if sync_mode not in ("adapt", "pinned", "manual"):
         sync_mode = "adapt"
     auto_failover = env.get("AUTO_FAILOVER", "1") != "0"
-    keep_fragment = env.get("KEEP_FRAGMENT", "1") != "0"
+    keep_fragment = keep_fragment_setting(env)
     node_filter = env.get("NODE_FILTER", "")
 
     old_cfg: dict | None = None
@@ -794,7 +815,7 @@ def cmd_apply_uri(uri: str, mode: str = "manual", skip_probe: bool = False) -> i
         return 2
 
     env = load_env()
-    keep_fragment = env.get("KEEP_FRAGMENT", "1") != "0"
+    keep_fragment = keep_fragment_setting(env)
     old_cfg = None
     if CONFIG_PATH.exists():
         try:
@@ -829,7 +850,7 @@ def cmd_apply_uri(uri: str, mode: str = "manual", skip_probe: bool = False) -> i
 
 def cmd_select_node(index: int) -> int:
     env = load_env()
-    keep_fragment = env.get("KEEP_FRAGMENT", "1") != "0"
+    keep_fragment = keep_fragment_setting(env)
     old_cfg = None
     if CONFIG_PATH.exists():
         try:

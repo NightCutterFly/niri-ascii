@@ -32,7 +32,7 @@
   "transition-time": 230,
   "hide-on-clear": false,
   "hide-on-action": true,
-  "text-empty": "No Notifications",
+  "text-empty": "Нет уведомлений",
   "script-fail-notify": true,
   "scripts": {
     "focus-window-on-click": {
@@ -59,17 +59,17 @@
       "vexpand": true
     },
     "inhibitors": {
-      "text": "Inhibitors",
-      "button-text": "Clear All",
+      "text": "Блокировки сна",
+      "button-text": "Очистить",
       "clear-all-button": true
     },
     "title": {
-      "text": "Notifications",
+      "text": "Уведомления",
       "clear-all-button": true,
-      "button-text": "Clear All"
+      "button-text": "Очистить"
     },
     "dnd": {
-      "text": "Do Not Disturb"
+      "text": "Не беспокоить"
     },
     "label": {
       "max-lines": 5,

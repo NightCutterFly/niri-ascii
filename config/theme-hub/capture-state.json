@@ -1,0 +1,7 @@
+{
+  "shot_dir": "~/Pictures/Screenshots",
+  "save_to_disk": true,
+  "video_dir": "~/Видео/Screencasts",
+  "fps": 60,
+  "audio": "off"
+}

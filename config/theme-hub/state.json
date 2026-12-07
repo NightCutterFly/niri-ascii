@@ -13,8 +13,10 @@
   "radius": 8,
   "blur_passes": 3,
   "active_border": true,
+  "border_bg_tint": false,
   "anim_preset": "cyber-crt",
   "anim_speed": 1.0,
   "apply_theme_wallpaper": true,
-  "apply_layout_defaults": true
+  "apply_layout_defaults": true,
+  "lang": "ru"
 }
