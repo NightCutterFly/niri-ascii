@@ -91,6 +91,22 @@ After installation, **reboot** (or log out and select the **Niri** session).
 
 ---
 
+## Updating
+
+Update scripts, Theme Hub, Eww bar, layouts, and fixes **without reinstalling packages or resetting your personal settings** (your theme, wallpapers, monitor layout `niri/settings.kdl`, VPN/Xray config, GPU/gamepad settings, and pinned Rofi apps are preserved):
+
+```bash
+cd ~/niri-ascii-dotfiles && ./update.sh
+```
+
+Or run the one-liner from anywhere:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/update.sh | bash
+```
+
+---
+
 ## Essential Keybindings
 
 > `Mod` = `Super` (Windows key)
@@ -133,6 +149,7 @@ After installation, **reboot** (or log out and select the **Niri** session).
 ├── gpu-run           # Smart dGPU/iGPU app launcher wrapper
 ├── xbox360-run       # Per-game Xbox 360 controller wrapper
 ├── install.sh        # Automated Arch/CachyOS installer with backup & validation
+├── update.sh         # Safe in-place updater (preserves all personal settings)
 └── README.md
 ```
 

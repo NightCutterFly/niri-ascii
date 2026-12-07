@@ -1136,6 +1136,12 @@ def build_apps_page(win) -> Adw.PreferencesPage:
     trash_row.add_suffix(btn_trash)
     disk_group.add(trash_row)
 
+    USER_SAFE_CACHES = ("uv", "yay", "paru", "pip", "go-build", "winetricks", "npm")
+    ucache_row = Adw.ActionRow(title="Кэши сборок и пакетов (~/.cache)", subtitle="uv, yay, paru, pip, go-build · подсчёт…")
+    btn_ucache = Gtk.Button(label="Очистить", valign=Gtk.Align.CENTER)
+    ucache_row.add_suffix(btn_ucache)
+    disk_group.add(ucache_row)
+
     # Список приложений
     apps_group = Adw.PreferencesGroup(title="Установленные приложения и пакеты")
     page.add(apps_group)
@@ -1271,12 +1277,16 @@ def build_apps_page(win) -> Adw.PreferencesPage:
             pkgs, tot_b, orphans = _scan_packages()
             cache_b = _dir_size_fast(Path("/var/cache/pacman/pkg"))
             trash_b = _dir_size_fast(HOME / ".local/share/Trash")
+            ucache_b = sum(_dir_size_fast(HOME / ".cache" / d) for d in USER_SAFE_CACHES)
+            du_now = shutil.disk_usage("/")
 
             def _apply():
                 all_pkgs.clear()
                 all_pkgs.extend(pkgs)
                 orphan_list.clear()
                 orphan_list.extend(orphans)
+                d_stat.set_label(i18n.tr(f"Занято {_fmt_bytes(du_now.used)} из {_fmt_bytes(du_now.total)} · свободно {_fmt_bytes(du_now.free)}"))
+                pbar.set_fraction(min(1.0, (du_now.used / du_now.total) if du_now.total else 0.0))
                 summary_row.set_subtitle(i18n.tr(f"Всего в системе: {len(pkgs)} пакетов · суммарный вес {_fmt_bytes(tot_b)}"))
                 cache_row.set_subtitle(i18n.tr(f"/var/cache/pacman/pkg · {_fmt_bytes(cache_b)}"))
                 orph_row.set_subtitle(i18n.tr(
@@ -1284,8 +1294,10 @@ def build_apps_page(win) -> Adw.PreferencesPage:
                     if orphans else "Осиротевших зависимостей нет"
                 ))
                 trash_row.set_subtitle(i18n.tr(f"~/.local/share/Trash · {_fmt_bytes(trash_b)}"))
+                ucache_row.set_subtitle(i18n.tr(f"uv, yay, paru, pip, go-build · {_fmt_bytes(ucache_b)}"))
                 btn_orph.set_sensitive(len(orphans) > 0)
                 btn_trash.set_sensitive(trash_b > 0)
+                btn_ucache.set_sensitive(ucache_b > 0)
                 _render_rows()
                 return False
 
@@ -1295,7 +1307,7 @@ def build_apps_page(win) -> Adw.PreferencesPage:
     btn_cache.connect("clicked", lambda *_: threading.Thread(
         target=lambda: GLib.idle_add(_after_action, *(
             lambda ok, err: (ok, "Кэш пакетов очищен" if ok else f"Ошибка: {err[:70]}")
-        )(*_pkexec_sh("if command -v paccache >/dev/null; then paccache -rk1 && paccache -ruk0; else pacman -Sc --noconfirm; fi"))),
+        )(*_pkexec_sh("if command -v paccache >/dev/null; then paccache -rk0 || true; paccache -ruk0 || true; else yes | pacman -Scc || true; fi; rm -rf /var/cache/pacman/pkg/download-* 2>/dev/null || true"))),
         daemon=True,
     ).start())
 
@@ -1316,6 +1328,21 @@ def build_apps_page(win) -> Adw.PreferencesPage:
         _after_action(True, "Корзина очищена")
 
     btn_trash.connect("clicked", _empty_trash)
+
+    def _clean_user_caches(*_):
+        btn_ucache.set_sensitive(False)
+        win.show_toast("Очистка кэшей ~/.cache…")
+
+        def _w():
+            for d in USER_SAFE_CACHES:
+                p = HOME / ".cache" / d
+                if p.exists():
+                    shutil.rmtree(p, ignore_errors=True)
+            GLib.idle_add(_after_action, True, "Кэши сборок и пакетов очищены")
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    btn_ucache.connect("clicked", _clean_user_caches)
     more_btn.connect("clicked", lambda *_: (page_limit.__setitem__(0, page_limit[0] + 100), _render_rows()))
     search.connect("search-changed", lambda *_: (page_limit.__setitem__(0, 100), _render_rows()))
     flt_dd.connect("notify::selected", lambda *_: (page_limit.__setitem__(0, 100), _render_rows()))

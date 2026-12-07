@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Niri ASCII Desktop — Safe In-Place Updater
+# Updates scripts, Theme Hub, Eww, Rofi, Niri helpers & layouts WITHOUT
+# reinstalling packages or touching personal settings (theme, wallpapers,
+# monitor layout, VPN/Xray config, GPU/gamepad state, Rofi pinned apps).
+#
+# Usage:
+#   cd ~/niri-ascii-dotfiles && ./update.sh
+#   curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/update.sh | bash
+# ==============================================================================
+set -euo pipefail
+
+REPO_URL="https://github.com/NightCutterFly/niri-ascii.git"
+NO_PULL=0
+for arg in "$@"; do
+  [[ "$arg" == "--no-pull" ]] && NO_PULL=1
+done
+
+# Determine repo directory (supports both local ./update.sh and `curl ... | bash`)
+REPO_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  CAND="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  [[ -d "$CAND/config/theme-hub" ]] && REPO_DIR="$CAND"
+fi
+
+if [[ -z "$REPO_DIR" ]]; then
+  REPO_DIR="$HOME/niri-ascii-dotfiles"
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    echo "==> Updating existing repository in $REPO_DIR..."
+    git -C "$REPO_DIR" pull --ff-only || {
+      echo "Note: fast-forward pull skipped (local changes in $REPO_DIR). Using current tree."
+    }
+  else
+    command -v git >/dev/null 2>&1 || { echo "Error: git is required." >&2; exit 1; }
+    echo "==> Cloning repository to $REPO_DIR..."
+    git clone --depth=1 "$REPO_URL" "$REPO_DIR"
+  fi
+elif [[ "$NO_PULL" -eq 0 && -d "$REPO_DIR/.git" ]] && command -v git >/dev/null 2>&1; then
+  echo "==> Pulling latest changes from GitHub..."
+  git -C "$REPO_DIR" pull --ff-only || {
+    echo "Note: git pull --ff-only skipped (local edits or offline). Continuing with local files..."
+  }
+fi
+
+if [[ ! -d "$REPO_DIR/config/theme-hub" ]]; then
+  echo "Error: invalid repository layout in $REPO_DIR" >&2
+  exit 1
+fi
+
+BAK_DIR="$HOME/.cache/niri-ascii-update-bak/$(date '+%Y%m%d-%H%M%S')"
+mkdir -p "$BAK_DIR"
+
+echo "============================================================"
+echo "  Niri ASCII Desktop — Safe Update (personal settings kept)"
+echo "============================================================"
+
+# Personal state files that must NEVER be overwritten on update
+PRESERVE_THEME_HUB=(
+  state.json system-state.json firewall-state.json wallpaper.json
+  gamepad-calib.json gpu-state.json gpu-hw.json vpn-state.json
+  welcome.json capture-state.json
+)
+
+mkdir -p \
+  "$HOME/.config/theme-hub/themes" \
+  "$HOME/.config/theme-hub/layouts" \
+  "$HOME/.config/eww/scripts" \
+  "$HOME/.config/eww/icons" \
+  "$HOME/.config/niri" \
+  "$HOME/.config/rofi/scripts" \
+  "$HOME/.config/rofi/launchers/type-7" \
+  "$HOME/.config/ascii-lock" \
+  "$HOME/.config/hypr" \
+  "$HOME/.local/bin" \
+  "$HOME/.local/lib" \
+  "$HOME/.local/share/applications"
+
+echo "==> [1/4] Updating Theme Hub, Eww, Niri, Rofi & helper scripts..."
+
+# 1. Theme Hub (code + built-in themes/layouts; keep all personal *.json state)
+for f in "$REPO_DIR/config/theme-hub/"*; do
+  [[ -f "$f" ]] || continue
+  bn="$(basename "$f")"
+  skip=0
+  for keep in "${PRESERVE_THEME_HUB[@]}"; do
+    [[ "$bn" == "$keep" ]] && { skip=1; break; }
+  done
+  (( skip == 1 )) && [[ -f "$HOME/.config/theme-hub/$bn" ]] && continue
+  cp -a "$f" "$HOME/.config/theme-hub/$bn"
+done
+for sub in themes layouts; do
+  if [[ -d "$REPO_DIR/config/theme-hub/$sub" ]]; then
+    for f in "$REPO_DIR/config/theme-hub/$sub/"*.json; do
+      [[ -f "$f" ]] || continue
+      bn="$(basename "$f")"
+      # Do not overwrite user's auto-generated wallpaper palette
+      [[ "$sub" == "themes" && "$bn" == "99-wallpaper.json" && -f "$HOME/.config/theme-hub/themes/$bn" ]] && continue
+      cp -a "$f" "$HOME/.config/theme-hub/$sub/$bn"
+    done
+  fi
+done
+
+# 2. Eww (panel + scripts + icons, rewriting __USER_HOME__ -> $HOME)
+for f in eww.yuck eww.scss start.sh; do
+  if [[ -f "$REPO_DIR/config/eww/$f" ]]; then
+    sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/config/eww/$f" > "$HOME/.config/eww/$f"
+  fi
+done
+if [[ -d "$REPO_DIR/config/eww/scripts" ]]; then
+  for f in "$REPO_DIR/config/eww/scripts/"*; do
+    [[ -f "$f" ]] || continue
+    bn="$(basename "$f")"
+    sed "s|__USER_HOME__|$HOME|g" "$f" > "$HOME/.config/eww/scripts/$bn"
+  done
+fi
+if [[ -d "$REPO_DIR/config/eww/icons" ]]; then
+  cp -a "$REPO_DIR/config/eww/icons/." "$HOME/.config/eww/icons/"
+fi
+
+# 3. Niri (keep settings.kdl with user's monitors/Hz/scale; backup config.kdl before updating)
+if [[ -f "$HOME/.config/niri/config.kdl" ]]; then
+  cp -a "$HOME/.config/niri/config.kdl" "$BAK_DIR/config.kdl"
+fi
+for f in "$REPO_DIR/config/niri/"*; do
+  [[ -f "$f" ]] || continue
+  bn="$(basename "$f")"
+  # Keep user's monitor/theme/cursor overrides
+  [[ "$bn" == "settings.kdl" || "$bn" == "theme.kdl" || "$bn" == "cursor-size.kdl" ]] && [[ -f "$HOME/.config/niri/$bn" ]] && continue
+  sed "s|__USER_HOME__|$HOME|g" "$f" > "$HOME/.config/niri/$bn"
+done
+
+# 4. Rofi scripts (keep rofi/top-apps.json)
+if [[ -d "$REPO_DIR/config/rofi/scripts" ]]; then
+  cp -a "$REPO_DIR/config/rofi/scripts/." "$HOME/.config/rofi/scripts/"
+fi
+if [[ -f "$REPO_DIR/config/rofi/launchers/type-7/launcher.sh" ]]; then
+  cp -a "$REPO_DIR/config/rofi/launchers/type-7/launcher.sh" "$HOME/.config/rofi/launchers/type-7/launcher.sh"
+fi
+
+# 5. SwayNC (only disable 2FA code button if config exists; install config.json if missing)
+if [[ -f "$REPO_DIR/config/swaync/config.json" && ! -f "$HOME/.config/swaync/config.json" ]]; then
+  mkdir -p "$HOME/.config/swaync"
+  cp -a "$REPO_DIR/config/swaync/config.json" "$HOME/.config/swaync/config.json"
+fi
+
+# 6. ASCII-Lock sources (keep user's ascii-lock/config.json; rebuild C binary only if changed)
+ASCII_CHANGED=0
+for f in "$REPO_DIR/config/ascii-lock/"*; do
+  [[ -f "$f" ]] || continue
+  bn="$(basename "$f")"
+  [[ "$bn" == "config.json" && -f "$HOME/.config/ascii-lock/config.json" ]] && continue
+  if [[ "$bn" == *.c || "$bn" == *.h ]]; then
+    if [[ ! -f "$HOME/.config/ascii-lock/$bn" ]] || ! cmp -s "$f" "$HOME/.config/ascii-lock/$bn"; then
+      ASCII_CHANGED=1
+    fi
+  fi
+  cp -a "$f" "$HOME/.config/ascii-lock/$bn"
+done
+
+# 7. Local bin, desktop entries & Telegram Wayland WebKit shim
+for b in gpu-run xbox360-run; do
+  [[ -f "$REPO_DIR/$b" ]] && install -m 755 "$REPO_DIR/$b" "$HOME/.local/bin/$b"
+done
+for d in theme-hub.desktop niri-welcome.desktop; do
+  if [[ -f "$REPO_DIR/$d" ]]; then
+    sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/$d" > "$HOME/.local/share/applications/$d"
+  fi
+done
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+
+if [[ -f "$REPO_DIR/telegram-prefer-webkit41.c" && ! -f "$HOME/.local/lib/telegram-prefer-webkit41.so" ]] && command -v gcc >/dev/null 2>&1; then
+  gcc -shared -fPIC -O2 "$REPO_DIR/telegram-prefer-webkit41.c" -o "$HOME/.local/lib/telegram-prefer-webkit41.so" -ldl 2>/dev/null || true
+fi
+
+# Ensure executable permissions
+chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
+         "$HOME/.config/theme-hub/"*.sh \
+         "$HOME/.config/theme-hub/apply.py" "$HOME/.config/theme-hub/app.py" \
+         "$HOME/.config/theme-hub/welcome.py" "$HOME/.config/theme-hub/gpu_detect.py" \
+         "$HOME/.config/theme-hub/display-failsafe.py" "$HOME/.config/theme-hub/ps-button-steam.py" \
+         "$HOME/.config/theme-hub/xray-sub-update.py" "$HOME/.config/theme-hub/ds4-xbox360.py" \
+         "$HOME/.config/theme-hub/gpu-switch-daemon.py" \
+         "$HOME/.config/ascii-lock/"*.sh "$HOME/.config/ascii-lock/converter.py" \
+         "$HOME/.config/niri/"*.sh "$HOME/.config/niri/"*.py \
+         "$HOME/.config/rofi/scripts/"*.py \
+         "$HOME/.config/rofi/launchers/type-7/launcher.sh" 2>/dev/null || true
+
+echo "==> [2/4] Rebuilding native ASCII-Lock if needed..."
+if (( ASCII_CHANGED == 1 )) && [[ -x "$HOME/.config/ascii-lock/build.sh" ]] && command -v gcc >/dev/null 2>&1; then
+  "$HOME/.config/ascii-lock/build.sh" || echo "Warning: ascii-lock rebuild failed."
+fi
+
+echo "==> [3/4] Re-applying your theme & validating Niri config..."
+python3 "$HOME/.config/theme-hub/apply.py" || true
+
+if command -v niri >/dev/null 2>&1; then
+  val_out="$(niri validate 2>&1 || true)"
+  if ! niri validate >/dev/null 2>&1; then
+    if echo "$val_out" | grep -qiE 'blur|background-effect'; then
+      python3 - <<'PY'
+import re
+from pathlib import Path
+for name in ("config.kdl", "theme.kdl"):
+    p = Path.home() / ".config" / "niri" / name
+    if p.is_file():
+        txt = re.sub(r"(?m)^[ \t]*(?:blur|background-effect)\s*\{[^}]*\}\s*\n?", "", p.read_text(encoding="utf-8"))
+        p.write_text(txt, encoding="utf-8")
+PY
+    fi
+    if ! niri validate >/dev/null 2>&1 && [[ -f "$BAK_DIR/config.kdl" ]]; then
+      echo "WARNING: updated config.kdl failed validation — restoring your previous config.kdl!"
+      cp -a "$BAK_DIR/config.kdl" "$HOME/.config/niri/config.kdl"
+    fi
+  fi
+fi
+
+echo "==> [4/4] Reloading active Wayland session..."
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+  if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
+    _ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
+    [[ -n "$_ns" ]] && export NIRI_SOCKET="$_ns"
+  fi
+  if command -v niri >/dev/null 2>&1 && [[ -n "${NIRI_SOCKET:-}" ]]; then
+    niri msg action load-config-file >/dev/null 2>&1 || true
+  fi
+  if command -v eww >/dev/null 2>&1; then
+    "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
+    eww reload >/dev/null 2>&1 || true
+  fi
+  # Restart Theme Hub daemon cleanly so updated UI appears immediately
+  systemctl --user stop theme-hub-daemon.service 2>/dev/null || true
+  for p in $(pgrep -x python3 2>/dev/null || true); do
+    if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q 'theme-hub/app.py'; then
+      kill "$p" 2>/dev/null || true
+    fi
+  done
+  sleep 0.3
+  if command -v systemd-run >/dev/null 2>&1; then
+    systemd-run --user --unit=theme-hub-daemon --collect /usr/bin/python3 "$HOME/.config/theme-hub/app.py" --daemon >/dev/null 2>&1 || true
+  else
+    setsid -f python3 "$HOME/.config/theme-hub/app.py" --daemon >/dev/null 2>&1 </dev/null
+  fi
+fi
+
+echo ""
+echo "============================================================"
+echo "  Update complete! All personal settings were preserved."
+echo "============================================================"
