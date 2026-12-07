@@ -60,7 +60,7 @@ Opens automatically on first login (can be toggled off or reopened anytime via `
 ### Self-Healing Desktop Safeguards
 - **Display Failsafe (`display-failsafe.py`):** automatically re-enables the built-in display if all connected outputs end up disabled.
 - **Eww Watchdog & Auto-Fit (`eww-watchdog.sh`, `bar-fit.py`):** automatically recovers the panel on crash and adapts bar density to screen scale (100%–150%) to prevent overflow.
-- **GPU-Safe UI:** GTK4 Control Center and Welcome app are pinned to the iGPU so they never block NVIDIA dGPU sleep (`0 W`).
+- **GPU-Safe UI:** GTK4 Control Center and Welcome app are pinned to the iGPU so they never block dGPU sleep (`0 W`).
 
 ---
 
@@ -134,7 +134,4 @@ After installation, **reboot** (or log out and select the **Niri** session).
 ---
 
 ## Notes
-
-- **Hybrid laptops vs iGPU-only PCs:** GPU names and capabilities are detected dynamically at runtime. On iGPU-only machines, discrete GPU daemons automatically exit with zero background overhead.
-- **No personal data included:** Hardware-specific monitor blocks, VPN credentials, and local caches are stripped automatically on export.
 - *Built with AI assistance, daily-driven and tested on Arch Linux / CachyOS.*
