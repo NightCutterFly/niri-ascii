@@ -958,13 +958,26 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
 
     nl_modes = [("off", "Выкл"), ("on", "Включён (тёплый 4000K)"), ("auto", "Авто по закату (21:00–07:00)")]
     _, cur_nl, _ = sp.run_cmd([str(sp.EWW_SCRIPTS / "night-light.sh"), "status"], timeout=1.5)
+    cur_nl = (cur_nl or "off").strip()
+    nl_cur = [cur_nl]
     nl_row = Adw.ComboRow(title="Ночной свет (wlsunset)", subtitle="Снижает нагрузку на глаза вечером · Mod+Alt+N")
     nl_row.set_model(Gtk.StringList.new([lbl for _, lbl in nl_modes]))
     nl_row.set_selected(next((i for i, (k, _) in enumerate(nl_modes) if k == cur_nl), 0))
-    nl_row.connect("notify::selected", lambda r, _: (
-        sp.spawn_bg([str(sp.EWW_SCRIPTS / "night-light.sh"), nl_modes[r.get_selected()][0] if nl_modes[r.get_selected()][0] != "off" else "toggle"]),
-        win.show_toast(f"Ночной свет: {nl_modes[r.get_selected()][1]}"),
-    ))
+
+    def _on_nl_changed(r, _p):
+        if i18n.SUPPRESS_SIGNALS:
+            return
+        idx = r.get_selected()
+        if not (0 <= idx < len(nl_modes)):
+            return
+        mode, lbl = nl_modes[idx]
+        if mode == nl_cur[0]:
+            return
+        nl_cur[0] = mode
+        sp.spawn_bg([str(sp.EWW_SCRIPTS / "night-light.sh"), mode])
+        win.show_toast(f"Ночной свет: {lbl}")
+
+    nl_row.connect("notify::selected", _on_nl_changed)
     light_group.add(nl_row)
     return page
 
@@ -1264,13 +1277,13 @@ def build_apps_page(win) -> Adw.PreferencesPage:
                 all_pkgs.extend(pkgs)
                 orphan_list.clear()
                 orphan_list.extend(orphans)
-                summary_row.set_subtitle(f"Всего в системе: {len(pkgs)} пакетов · суммарный вес {_fmt_bytes(tot_b)}")
-                cache_row.set_subtitle(f"/var/cache/pacman/pkg · {_fmt_bytes(cache_b)}")
-                orph_row.set_subtitle(
+                summary_row.set_subtitle(i18n.tr(f"Всего в системе: {len(pkgs)} пакетов · суммарный вес {_fmt_bytes(tot_b)}"))
+                cache_row.set_subtitle(i18n.tr(f"/var/cache/pacman/pkg · {_fmt_bytes(cache_b)}"))
+                orph_row.set_subtitle(i18n.tr(
                     f"Неиспользуемых пакетов: {len(orphans)} ({', '.join(orphans[:4])}{'…' if len(orphans) > 4 else ''})"
                     if orphans else "Осиротевших зависимостей нет"
-                )
-                trash_row.set_subtitle(f"~/.local/share/Trash · {_fmt_bytes(trash_b)}")
+                ))
+                trash_row.set_subtitle(i18n.tr(f"~/.local/share/Trash · {_fmt_bytes(trash_b)}"))
                 btn_orph.set_sensitive(len(orphans) > 0)
                 btn_trash.set_sensitive(trash_b > 0)
                 _render_rows()

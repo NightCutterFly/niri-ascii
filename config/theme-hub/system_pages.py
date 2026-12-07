@@ -27,6 +27,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
+import i18n
+
 HOME = Path.home()
 CFG = HOME / ".config"
 NIRI_CFG = CFG / "niri" / "config.kdl"
@@ -722,11 +724,11 @@ def build_power_page(win) -> Adw.PreferencesPage:
                 try:
                     d = json.loads(out)
                     sub = f"{d.get('charge', '—')} · Здоровье {d.get('health', '—')} · Лимит {d.get('limit_label', '—')} · {d.get('power', '—')}"
-                    GLib.idle_add(status_row.set_subtitle, sub)
+                    GLib.idle_add(status_row.set_subtitle, i18n.tr(sub))
                     return
                 except Exception:
                     pass
-            GLib.idle_add(status_row.set_subtitle, "Не удалось получить данные батареи")
+            GLib.idle_add(status_row.set_subtitle, i18n.tr("Не удалось получить данные батареи"))
         threading.Thread(target=_w, daemon=True).start()
 
     refresh_btn.connect("clicked", _refresh_bat_async)
@@ -866,13 +868,38 @@ def build_time_page(win) -> Adw.PreferencesPage:
     if cur_sys_loc in sys_locs:
         sys_loc_row.set_selected(sys_locs.index(cur_sys_loc))
 
+    loc_busy = [False]
+
     def _on_sys_loc(row, _pspec):
-        loc = sys_locs[row.get_selected()]
+        if i18n.SUPPRESS_SIGNALS or loc_busy[0]:
+            return
+        idx = row.get_selected()
+        if not (0 <= idx < len(sys_locs)):
+            return
+        loc = sys_locs[idx]
         _, cur_now = i18n.list_installed_locales()
         if loc == cur_now:
             return
-        ok, err = i18n.set_system_locale(loc)
-        win.show_toast(f"Системная локаль: {loc} (перезайдите в сессию)" if ok else f"Ошибка локали: {err[:70]}")
+        loc_busy[0] = True
+        row.set_sensitive(False)
+
+        def _w():
+            ok, err = i18n.set_system_locale(loc)
+
+            def _done():
+                row.set_sensitive(True)
+                if not ok:
+                    if cur_now in sys_locs:
+                        row.set_selected(sys_locs.index(cur_now))
+                    win.show_toast(f"Ошибка локали: {err[:70]}" if err else "Смена локали отменена")
+                else:
+                    win.show_toast(f"Системная локаль: {loc} (перезайдите в сессию)")
+                loc_busy[0] = False
+                return False
+
+            GLib.idle_add(_done)
+
+        threading.Thread(target=_w, daemon=True).start()
 
     sys_loc_row.connect("notify::selected", _on_sys_loc)
     lang_group.add(sys_loc_row)
@@ -886,7 +913,7 @@ def build_time_page(win) -> Adw.PreferencesPage:
     big_lbl = Gtk.Label(label=time.strftime("%H:%M:%S"), xalign=0.0)
     big_lbl.add_css_class("big-clock-lbl")
     date_lbl = Gtk.Label(
-        label=f"{time.strftime('%A, %d.%m.%Y')}  ·  {td.get('Timezone', 'UTC')}",
+        label=i18n.tr(f"{time.strftime('%A, %d.%m.%Y')}  ·  {td.get('Timezone', 'UTC')}"),
         xalign=0.0,
     )
     date_lbl.add_css_class("theme-sub")

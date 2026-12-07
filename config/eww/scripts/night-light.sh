@@ -248,6 +248,14 @@ case "${1:-status}" in
     sync_eww "on"
     notify-send -t 1800 -r 9412 "Ночной свет" "Включён (${WARM_TEMP}K) · выключится в ${AUTO_OFF_TIME}" 2>/dev/null || true
     ;;
+  off)
+    load_state
+    OVR_MODE="off"
+    OVR_UNTIL="$(next_occurrence_ts "$AUTO_ON_TIME")"
+    save_state
+    stop_wlsunset
+    sync_eww "off"
+    ;;
   toggle)
     if ! command -v wlsunset >/dev/null 2>&1; then
       notify-send -t 3000 "Ночной свет" "Установи wlsunset: sudo pacman -S wlsunset" 2>/dev/null || true

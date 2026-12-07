@@ -18,12 +18,18 @@ Built to feel like a cohesive, zero-terminal desktop out of the box — even if 
 
 ## Screenshots
 
-<!-- Add your screenshots into screenshots/ and uncomment the lines below:
-![Desktop](screenshots/desktop.png)
-![Theme Hub](screenshots/theme-hub.png)
-![Welcome App](screenshots/welcome.png)
--->
-> *Screenshots coming soon — drop images into `screenshots/` and uncomment the block above.*
+| Desktop (Cyber-Glass ASCII + Eww) | Control Center — Layouts |
+| :---: | :---: |
+| ![Desktop](screenshots/desktop.jpg) | ![Layouts](screenshots/layouts.jpg) |
+
+| Multi-Monitor Studio | Language & Time (EN / RU) |
+| :---: | :---: |
+| ![Displays](screenshots/displays.jpg) | ![Language & Time](screenshots/language-time.jpg) |
+
+<p align="center">
+  <strong>Live Gamepad Monitor &amp; Calibration</strong><br/>
+  <img src="screenshots/gamepads.jpg" alt="Gamepads" width="760" />
+</p>
 
 ---
 

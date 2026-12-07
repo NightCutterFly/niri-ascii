@@ -24,6 +24,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
+import i18n
 import system_pages as sp
 
 HOME = Path.home()
@@ -280,8 +281,8 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
 
                     if svc_on and healthy:
                         lat_s = f" · {lat:.0f} мс" if isinstance(lat, (int, float)) else ""
-                        svc_row.set_title(f"Xray работает [АКТИВЕН{lat_s}]")
-                        svc_row.set_subtitle("HTTPS-туннель проверен · трафик проходит")
+                        svc_row.set_title(i18n.tr(f"Xray работает [АКТИВЕН{lat_s}]"))
+                        svc_row.set_subtitle(i18n.tr("HTTPS-туннель проверен · трафик проходит"))
                     elif svc_on:
                         svc_row.set_title("Xray запущен, но туннель не отвечает")
                         svc_row.set_subtitle("Нет ответа через локальный прокси — нажмите «Подстроить сейчас» или проверьте VPS")
@@ -289,7 +290,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
                         svc_row.set_title("Xray остановлен")
                         svc_row.set_subtitle("Служба xray.service не активна")
 
-                    toggle_btn.set_label("Остановить" if svc_on else "Запустить")
+                    toggle_btn.set_label(i18n.tr("Остановить" if svc_on else "Запустить"))
                     rollback_btn.set_sensitive(bool(st.get("has_backup")))
                     ports_row.set_subtitle(f"HTTP 127.0.0.1:{hp} · SOCKS5 127.0.0.1:{sp_port}")
                     sys_proxy_sw.set_active(proxy_on)
@@ -310,7 +311,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
                     ts = meta.get("last_sync_ts")
                     ts_s = time.strftime("%d.%m %H:%M", time.localtime(ts)) + " · " if isinstance(ts, (int, float)) and ts > 0 else ""
                     sub_h = f"Подписка: {meta['sub_host']} · " if meta.get("sub_host") else ""
-                    sync_info_row.set_subtitle(f"{ts_s}{sub_h}{last_res}")
+                    sync_info_row.set_subtitle(i18n.tr(f"{ts_s}{sub_h}{last_res}"))
 
                     sm = meta.get("sync_mode") or "adapt"
                     mode_row.set_selected(next((i for i, (k, _) in enumerate(SYNC_MODES) if k == sm), 0))

@@ -683,13 +683,13 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
                     tmp_s = f"{t['temp']:.0f}°C" if t["temp"] is not None else "?"
                     ut_s = f"{t['util']:.0f}%" if t["util"] is not None else "?"
                     vr_s = f"{t['vram_used']:.0f}/{t['vram_total']:.0f} МБ" if t["vram_used"] is not None else "?"
-                    gpu_row.set_title(f"{t['name']}  [АКТИВНА]")
-                    gpu_row.set_subtitle(f"Мощность: {draw_s} / {lim_s} · {tmp_s} · {t['pstate']} · Загрузка: {ut_s} · VRAM: {vr_s}")
+                    gpu_row.set_title(i18n.tr(f"{t['name']}  [АКТИВНА]"))
+                    gpu_row.set_subtitle(i18n.tr(f"Мощность: {draw_s} / {lim_s} · {tmp_s} · {t['pstate']} · Загрузка: {ut_s} · VRAM: {vr_s}"))
                     tdp_spin.set_sensitive(True)
                     apply_tdp_btn.set_sensitive(True)
                 else:
-                    gpu_row.set_title("Дискретная видеокарта выгружена (0 Вт)")
-                    gpu_row.set_subtitle("Снята с шины PCI · система работает полностью на встройке")
+                    gpu_row.set_title(i18n.tr("Дискретная видеокарта выгружена (0 Вт)"))
+                    gpu_row.set_subtitle(i18n.tr("Снята с шины PCI · система работает полностью на встройке"))
                     tdp_spin.set_sensitive(False)
                     apply_tdp_btn.set_sensitive(False)
                 if t["holders"]:

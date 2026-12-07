@@ -28,6 +28,26 @@ STATUS_RU = {
     "Full": "Полный заряд",
 }
 
+STATUS_EN = {
+    "Charging": "Charging",
+    "Discharging": "Discharging",
+    "Not charging": "Not charging",
+    "Full": "Full",
+}
+
+
+def get_ui_lang():
+    return "en" if read_text(os.path.expanduser("~/.cache/eww/lang"), "ru") == "en" else "ru"
+
+
+def fmt_est_lang(txt, is_en):
+    if not is_en or not txt:
+        return txt
+    s = re.sub(r"(\d+)\s*ч\b", r"\1h", txt)
+    s = re.sub(r"(\d+)\s*м\b", r"\1m", s)
+    s = s.replace(" Вт", " W").replace("нет данных", "n/a")
+    return s
+
 
 def run(args, timeout=4):
     try:
@@ -111,7 +131,7 @@ def read_igpu_watts(igpu_bdf):
     return ""
 
 
-def get_gpu_and_power(bat, status_raw):
+def get_gpu_and_power(bat, status_raw, is_en=False):
     hw = _detect_hw_gpu()
     has_dgpu = bool(hw.get("has_dgpu")) if isinstance(hw, dict) else bool(find_dgpu())
     dgpu_short = (hw.get("dgpu_short") or hw.get("dgpu_name") or "dGPU") if isinstance(hw, dict) else "dGPU"
@@ -122,15 +142,16 @@ def get_gpu_and_power(bat, status_raw):
     gpu_pw = ""
     gpu_lim = ""
     igpu_pw = ""
+    w = "W" if is_en else "Вт"
 
     if not has_dgpu:
         igpu_pw = read_igpu_watts(igpu_bdf)
         gpu_label = igpu_short
-        gpu_text = f"iGPU {igpu_pw} Вт" if igpu_pw else "iGPU"
+        gpu_text = f"iGPU {igpu_pw} {w}" if igpu_pw else "iGPU"
     elif not dgpu:
         igpu_pw = read_igpu_watts(igpu_bdf)
         gpu_label = igpu_short
-        gpu_text = f"iGPU {igpu_pw} Вт · dGPU 0 Вт" if igpu_pw else "iGPU · dGPU 0 Вт"
+        gpu_text = f"iGPU {igpu_pw} {w} · dGPU 0 {w}" if igpu_pw else f"iGPU · dGPU 0 {w}"
     else:
         rt = read_text(dgpu + "/power/runtime_status")
         if rt == "active":
@@ -152,27 +173,31 @@ def get_gpu_and_power(bat, status_raw):
                 if m:
                     gpu_lim = str(round(float(m.group(1))))
             if gpu_pw:
-                gpu_text = f"{gpu_pw} Вт · лимит {gpu_lim or '?'} Вт"
+                lim_word = "limit" if is_en else "лимит"
+                gpu_text = f"{gpu_pw} {w} · {lim_word} {gpu_lim or '?'} {w}"
             else:
-                gpu_text = "активна"
+                gpu_text = "active" if is_en else "активна"
         else:
             igpu_pw = read_igpu_watts(igpu_bdf)
             gpu_label = igpu_short
-            gpu_text = f"iGPU {igpu_pw} Вт · dGPU спит" if igpu_pw else "iGPU · dGPU спит"
+            slp = "sleeping" if is_en else "спит"
+            gpu_text = f"iGPU {igpu_pw} {w} · dGPU {slp}" if igpu_pw else f"iGPU · dGPU {slp}"
 
     if status_raw == "Discharging":
         pnow = read_text(f"{bat}/power_now")
         if pnow.isdigit():
-            power_text = f"{int(pnow) / 1e6:.1f} Вт (батарея)"
+            bat_word = "battery" if is_en else "батарея"
+            power_text = f"{int(pnow) / 1e6:.1f} {w} ({bat_word})"
         else:
-            power_text = "нет данных"
+            power_text = "n/a" if is_en else "нет данных"
     else:
+        ac_word = "AC" if is_en else "от сети"
         if gpu_status == "active" and gpu_pw:
-            power_text = f"от сети · dGPU {gpu_pw} Вт"
+            power_text = f"{ac_word} · dGPU {gpu_pw} {w}"
         elif igpu_pw:
-            power_text = f"от сети · iGPU {igpu_pw} Вт"
+            power_text = f"{ac_word} · iGPU {igpu_pw} {w}"
         else:
-            power_text = "от сети · iGPU"
+            power_text = f"{ac_word} · iGPU"
 
     return power_text, gpu_label, gpu_text
 
@@ -216,27 +241,28 @@ def build_state():
     cap_int = int(cap) if cap.isdigit() else 0
     filled = max(0, min(10, (cap_int + 5) // 10))
     bat_bar = "[" + ("█" * filled) + ("░" * (10 - filled)) + "]"
+    is_en = get_ui_lang() == "en"
     st_raw = read_text(f"{bat}/status", "Unknown")
-    st_ru = STATUS_RU.get(st_raw, st_raw)
+    st_lbl = (STATUS_EN if is_en else STATUS_RU).get(st_raw, st_raw)
     health = get_health(bat)
     limit = get_limit(bat)
-    power_text, gpu_label, gpu_text = get_gpu_and_power(bat, st_raw)
+    power_text, gpu_label, gpu_text = get_gpu_and_power(bat, st_raw, is_en=is_en)
     active_prof, est = get_profiles()
 
     return {
-        "charge": f"{cap}% · {st_ru}",
+        "charge": f"{cap}% · {st_lbl}",
         "bar": bat_bar,
         "health": health,
         "limit": limit,
-        "limit_label": f"{limit}%" if limit else "не определён",
+        "limit_label": f"{limit}%" if limit else ("n/a" if is_en else "не определён"),
         "power": power_text,
         "gpu_label": gpu_label,
         "gpu": gpu_text,
         "profile": active_prof,
         "has_asusctl": bool(shutil.which("asusctl")),
-        "est_eco": est["power-saver"],
-        "est_bal": est["balanced"],
-        "est_perf": est["performance"],
+        "est_eco": fmt_est_lang(est["power-saver"], is_en),
+        "est_bal": fmt_est_lang(est["balanced"], is_en),
+        "est_perf": fmt_est_lang(est["performance"], is_en),
     }
 
 

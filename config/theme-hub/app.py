@@ -1486,7 +1486,9 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         self._schedule_apply(immediate=True, switch_wallpaper=True)
 
     def show_toast(self, message: str):
-        self.toast_overlay.add_toast(Adw.Toast(title=message))
+        if getattr(i18n, "SUPPRESS_SIGNALS", False):
+            return
+        self.toast_overlay.add_toast(Adw.Toast(title=i18n.tr(message)))
 
     # ---------------- СТРАНИЦА 2: МАКЕТЫ ----------------
     def _build_layouts_page(self):

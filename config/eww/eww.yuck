@@ -956,7 +956,7 @@
       :class "cal-today"
       :timeout "3s"
       :onclick "~/.config/eww/scripts/battery-popup.py oneshot"
-      "Разово зарядить до 100% (ASUS)")))
+      {ui_lang == "en" ? "One-Shot Charge to 100% (ASUS)" : "Разово зарядить до 100% (ASUS)"})))
 
 ;; ---------------- МЕНЮ ПИТАНИЯ И ТАЙМЕР ----------------
 

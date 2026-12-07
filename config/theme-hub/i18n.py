@@ -25,6 +25,7 @@ CFG = HOME / ".config"
 STATE_PATH = CFG / "theme-hub" / "state.json"
 LANG_CACHE = HOME / ".cache" / "eww" / "lang"
 SWAYNC_CFG = CFG / "swaync" / "config.json"
+SUPPRESS_SIGNALS = False
 
 SUPPORTED_UI_LANGS = [
     ("ru", "Русский (Russian)"),
@@ -615,10 +616,197 @@ EN_EXACT: dict[str, str] = {
     "Оборудование, драйверы и управление питанием": "Hardware, kernel drivers, and power management",
     "Сканирование устройств…": "Scanning devices…",
     "Устройства без драйвера или отключённые вручную": "Devices without a driver or disabled manually",
+    "Сканирование оборудования…": "Scanning hardware…",
+    # Слайдеры (позиционные подписи)
+    "100% — стандарт, больше — быстрее, меньше — плавнее (%)": "100% default, higher is faster, lower is smoother (%)",
+    "Базовый размер текста в Eww и Rofi (px)": "Base font size for Eww and Rofi (px)",
+    "Количество проходов размытия (0 — выключить blur)": "Blur passes (0 disables blur)",
+    "Плотность стекла панели Eww (%)": "Eww panel glass opacity (%)",
+    "Плотность фона терминала (%)": "Terminal background opacity (%)",
+    "Попапы Eww, SwayNC и Rofi (%)": "Eww, SwayNC, and Rofi popups (%)",
+    "Применяется на лету к открытым окнам Kitty (pt)": "Applies live to open Kitty windows (pt)",
+    "Расстояние между окнами и краями экрана (px)": "Gap between windows and screen edges (px)",
+    "Углы окон Niri, элементов панели и уведомлений (px)": "Corner radius for Niri windows, bar, and notifications (px)",
+    "Подсветка матрицы (%)": "Display backlight (%)",
+    "Плавная регулировка подсветки матрицы (%)": "Smooth display backlight control (%)",
+    "0 = не скрывать автоматически (сек)": "0 = never auto-hide (sec)",
+    "Автосон при работе без зарядки (мин)": "Auto-suspend on battery (min)",
+    "Боковая панель SwayNC (px)": "SwayNC sidebar width (px)",
+    "Время показа до автоскрытия (сек)": "Auto-hide timeout (sec)",
+    "Время показа фоновых уведомлений (сек)": "Low-priority timeout (sec)",
+    "Громкость вывода": "Output Volume",
+    "Запуск ASCII-экрана блокировки (мин)": "Launch ASCII lockscreen (min)",
+    "Критические уведомления": "Critical Notifications",
+    "Низкий приоритет": "Low Priority",
+    "Обычные уведомления": "Normal Notifications",
+    "Основной уровень звука (%)": "Master volume level (%)",
+    "От -1.0 (медленно) до +1.0 (быстро)": "From -1.0 (slow) to +1.0 (fast)",
+    "Отключение питания матрицы (мин)": "Display power-off delay (min)",
+    "Скорость указателя мыши": "Mouse Pointer Speed",
+    "Скорость указателя тачпада": "Touchpad Pointer Speed",
+    "Снижает яркость до 15% при простое (мин)": "Dim brightness to 15% on idle (min)",
+    "Ширина всплывающих карточек (px)": "Notification popup width (px)",
+    "Ширина уведомлений": "Notification Width",
+    "Ширина центра уведомлений": "Notification Center Width",
+    # Элементы выпадающих списков (ComboRow)
+    "Выкл": "Off",
+    "Низкая": "Low",
+    "Средняя": "Medium",
+    "Высокая": "High",
+    "Включён (тёплый 4000K)": "On (Warm 4000K)",
+    "Авто по закату (21:00–07:00)": "Auto at sunset (21:00–07:00)",
+    "Экономия (тихий режим, максимум автономности)": "Power Saver (quiet, max battery)",
+    "Баланс (универсальный)": "Balanced (everyday)",
+    "Производительность (максимум CPU/GPU)": "Performance (max CPU/GPU)",
+    "Авто по питанию (сеть → dGPU, батарея → 0 Вт)": "Auto by power (AC → dGPU, battery → 0 W)",
+    "Всегда включена (даже от батареи)": "Always on (even on battery)",
+    "Всегда выгружена (0 Вт, полная тишина даже от сети)": "Always unloaded (0 W, silent even on AC)",
+    "Авто: если dGPU загружена → на неё, иначе → встройка": "Auto: dGPU when loaded, otherwise iGPU",
+    "Авто (по состоянию dGPU и правилам приложений)": "Auto (by dGPU state and per-app rules)",
+    "Авто (dGPU если активна)": "Auto (dGPU if active)",
+    "Принудительно ВСЕ на встройку (iGPU)": "Force ALL apps to iGPU",
+    "Принудительно ВСЕ на дискретку (dGPU)": "Force ALL apps to dGPU",
+    "Всегда встройка (iGPU, тишина и экономия)": "Always iGPU (quiet & power-saving)",
+    "Всегда дискретная видеокарта (dGPU)": "Always discrete GPU (dGPU)",
+    "По умолчанию (как в системе)": "System default",
+    "Встройка (iGPU)": "Integrated (iGPU)",
+    "Дискретная (dGPU)": "Discrete (dGPU)",
+    "Умная подстройка (обновлять при смене параметров VPS, резерв только на живой узел)": "Smart sync (update VPS changes, failover only to healthy node)",
+    "Строго текущий сервер (подстраивать только его адрес/ключи)": "Strict current server (sync only its address/keys)",
+    "Ручной VPS (не менять конфиг по подписке)": "Manual VPS (do not overwrite from subscription)",
+    "Адаптивное (с ускорением)": "Adaptive (accelerated)",
+    "Прямое (без ускорения)": "Flat (no acceleration)",
+    "Обычная (0°)": "Normal (0°)",
+    "0° — Обычная": "0° — Normal",
+    "Поворот 90°": "Rotate 90°",
+    "90° против часовой": "90° counter-clockwise",
+    "Перевёрнутая (180°)": "Inverted (180°)",
+    "180° — Перевёрнутая": "180° — Inverted",
+    "Поворот 270°": "Rotate 270°",
+    "270° по часовой": "270° clockwise",
+    "Отразить по горизонтали": "Flip Horizontal",
+    "Отразить по вертикали": "Flip Vertical",
+    "Отразить + 90°": "Flip + 90°",
+    "Отразить + 270°": "Flip + 270°",
+    "Выключена": "Disabled",
+    "По запросу (в играх / полноэкранных)": "On demand (games / fullscreen)",
+    "Всегда включена": "Always enabled",
+    "Сверху": "Top",
+    "Снизу": "Bottom",
+    "Слева": "Left",
+    "Справа": "Right",
+    "По центру": "Center",
+    "Сверху экрана": "Top of screen",
+    "Снизу экрана": "Bottom of screen",
+    "Парящие таблетки (отдельные модули)": "Floating pills (separate modules)",
+    "Сплошной док (единая плавающая панель)": "Solid dock (unified bar)",
+    "Острый минимализм (полоса во всю ширину)": "Sharp minimalism (full-width bar)",
+    "Капсулы Dynamic Island (три острова)": "Dynamic Island capsules (3 islands)",
+    "ЭЛТ-терминал (ASCII-рамки, сканлайны, телеметрия)": "CRT Terminal (ASCII borders, scanlines, telemetry)",
+    "Кибер-стекло (парящие модули + сканлайны и телеметрия)": "Cyber-Glass (floating modules + scanlines & telemetry)",
+    "Витрина 6×3 с баннером": "6×3 Showcase with banner",
+    "Меню «Пуск» снизу (5×3)": "Bottom Start Menu (5×3)",
+    "Raycast — быстрый список (1 колонка)": "Raycast — quick list (1 column)",
+    "Spotlight — округлый поиск (2 колонки)": "Spotlight — rounded search (2 columns)",
+    "ЭЛТ-терминал (0px рамка + моноширинный список)": "CRT Terminal (0px border + monospace list)",
+    "Кибер-HUD (полупрозрачное стекло, 2 колонки)": "Cyber-HUD (translucent glass, 2 columns)",
+    "Оригинальные цвета видео": "Original video colors",
+    "Смешанные с активной темой": "Blended with active theme",
+    "Полностью в палитре темы": "Full theme palette",
+    "Заполнить экран (crop)": "Fill screen (crop)",
+    "Вместить целиком (fit)": "Fit entire image (fit)",
+    "Оригинальный размер (no)": "Original size (no)",
+    "Плавное затухание (fade)": "Smooth fade (fade)",
+    "Волна из точки (grow)": "Grow from point (grow)",
+    "К центру (outer)": "Shrink to center (outer)",
+    "Шторка (wipe)": "Wipe (wipe)",
+    "Волна (wave)": "Wave (wave)",
+    "Случайный переход (any)": "Random transition (any)",
+    "Мгновенно (none)": "Instant (none)",
+    "Без звука": "No audio",
+    "Системный звук (динамики)": "System audio (speakers)",
+    "Микрофон": "Microphone",
+    "Все мониторы": "All displays",
+    "Super (Win) + Пробел": "Super (Win) + Space",
+    "15 мин": "15 min",
+    "30 мин": "30 min",
+    "1 час": "1 hour",
+    "2 часа": "2 hours",
+    "3 часа": "3 hours",
+    # Статусы и динамические строки
+    "Геймпады не найдены": "No gamepads found",
+    "Снята с шины PCI · система работает полностью на встройке": "Removed from PCI bus · running fully on iGPU",
+    "Таймер выключения не запущен": "Shutdown timer is not running",
+    "Активен · при входе в систему анимация рассыпается поверх рабочего стола Niri": "Active · shatters into desktop on login",
+    "Блокировка активна сразу · нажмите «Включить вход», чтобы заменить стартовый экран SDDM": "Lock active · click 'Enable Login' to replace SDDM",
+    "Включить вход…": "Enable Login…",
+    "Обновить вход": "Update Login",
+    "Новая тема": "New Theme",
+    "Новый макет": "New Layout",
+    "Новый хоткей": "New Shortcut",
+    "Редактировать хоткей": "Edit Shortcut",
+    "Нажмите клавиши…": "Press keys…",
+    "● Записать экран": "● Record Screen",
+    "Запись сохранена": "Recording saved",
+    "Подтверждение параметров экрана": "Confirm Display Settings",
+    "HTTPS-туннель проверен · трафик проходит": "HTTPS tunnel verified · traffic is flowing",
+    "Xray запущен, но туннель не отвечает": "Xray is running, but tunnel is not responding",
+    "Xray остановлен": "Xray is stopped",
+    "Служба xray.service не активна": "xray.service is inactive",
+    "Конфигурация не найдена": "Configuration not found",
+    "/etc/xray/config.json отсутствует": "/etc/xray/config.json not found",
+    # Input & Devices (Touchpad)
+    "Касание вместо клика (Tap to click)": "Tap to Click",
+    "Лёгкое касание тачпада работает как ЛКМ": "Light tap on touchpad acts as left-click",
+    "Естественная прокрутка": "Natural Scrolling",
+    "Контент движется в сторону пальцев": "Content moves in the direction of fingers",
+    "Отключать тачпад при наборе текста": "Disable Touchpad While Typing",
+    "Защита от случайных касаний ладонью (DWT)": "Prevents accidental palm touches (DWT)",
+    # Gamepads
+    "Контроллеры не обнаружены · подключите по USB или в разделе «Ввод и устройства → Bluetooth»": "No controllers detected · connect via USB or Input & Devices → Bluetooth",
+    "Подключите геймпад по USB или Bluetooth и нажмите «Обновить»": "Connect a gamepad via USB or Bluetooth and click Refresh",
+    # Device Manager
+    "Поиск по названию, драйверу, VID:PID или PCI/USB адресу…": "Search by name, driver, VID:PID, or PCI/USB address…",
+    # Default Apps
+    "Ссылки http / https и HTML-страницы": "http / https links and HTML pages",
+    "Открытие папок и каталогов": "Opening folders and directories",
+    "Файлы MP4, MKV, WebM, AVI": "MP4, MKV, WebM, AVI video files",
+    "Музыка MP3, FLAC, OGG, WAV": "MP3, FLAC, OGG, WAV audio files",
+    "Картинки PNG, JPEG, WebP, GIF": "PNG, JPEG, WebP, GIF images",
+    "Чтение книг и PDF-документов": "Reading books and PDF documents",
+    "Текстовые файлы и конфиги": "Text files and configuration files",
+    # Screenshots & Recording
+    "Область": "Region",
+    "Весь экран": "Full Screen",
+    "Окно": "Window",
+    "Редактор Satty": "Satty Editor",
+    "Готов к записи": "Ready to record",
+    # Firewall & Security
+    "SSH-сервер (22/tcp)": "SSH Server (22/tcp)",
+    "Удалённый доступ по SSH": "Remote SSH access",
+    "Передача файлов в локальной сети": "Local network file sharing",
+    "Синхронизация со смартфоном": "Smartphone integration & sync",
+    "Веб и разработка (80, 443, 3000, 5173, 8000, 8080)": "Web & Dev (80, 443, 3000, 5173, 8000, 8080)",
+    "Локальные серверы и веб-приложения": "Local web servers and dev apps",
+    "Samba / Общие папки (445/tcp)": "Samba / Shared Folders (445/tcp)",
+    "Доступ к сетевым папкам Windows/SMB": "Windows/SMB network folder access",
+    # Apps & Storage (DropDown)
+    "Программы (явные)": "Apps (explicit)",
+    "Все пакеты": "All packages",
+    "По размеру ↓": "By size ↓",
+    "По имени А–Я": "By name A–Z",
+    # VPN
+    "Остановить": "Stop",
+    "Запустить": "Start",
 }
 
 EN_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"^Переключение раскладки: (.+)$"), r"Layout switch: \1"),
     (re.compile(r"^Палитра на основе (.+)$"), r"Palette from \1"),
+    (re.compile(r"^Состояние дискретной видеокарты \((.+)\)$"), r"Discrete GPU Status (\1)"),
+    (re.compile(r"^Возвращает (.+) на шину PCI и загружает драйвер$"), r"Re-attaches \1 to PCI bus and loads driver"),
+    (re.compile(r"^Снимает (.+) с шины PCI — тишина и минимальный нагрев даже от сети$"), r"Removes \1 from PCI bus — silent & cool even on AC"),
+    (re.compile(r"^(\d+) м$"), r"\1 m"),
     (re.compile(r"^Назначенные комбинации \((\d+)\)$"), r"Assigned Shortcuts (\1)"),
     (re.compile(r"^Найдено пакетов: (\d+) · (.+)$"), r"Packages shown: \1 · \2"),
     (re.compile(r"^Открытые порты \((\d+)\)$"), r"Listening Ports (\1)"),
@@ -654,6 +842,81 @@ def tr(text: str, lang: str | None = None) -> str:
         m = pat.match(text)
         if m:
             return pat.sub(repl, text)
+    # Фолбэк для живых телеметрийных строк (батарея, nvidia-smi и т.п.)
+    if any("А" <= ch <= "я" or ch in "Ёё" for ch in text):
+        out = text
+        for src, dst in (
+            ("[АКТИВНА]", "[ACTIVE]"),
+            ("[АКТИВЕН", "[ACTIVE"),
+            ("[СПИТ]", "[SLEEPING]"),
+            ("[ВЫГРУЖЕНА]", "[UNLOADED]"),
+            ("[ОТКЛЮЧЕНО]", "[DISABLED]"),
+            ("Xray работает", "Xray running"),
+            ("Подписка:", "Subscription:"),
+            ("Ручной режим: активен", "Manual mode: active"),
+            ("Вывод звука:", "Audio output:"),
+            ("Файловый менеджер:", "File manager:"),
+            ("Видеоплеер:", "Video player:"),
+            ("Аудиоплеер:", "Audio player:"),
+            ("Веб-браузер:", "Web browser:"),
+            ("Просмотр картинок:", "Image viewer:"),
+            ("Просмотр PDF:", "PDF viewer:"),
+            ("Текстовый редактор:", "Text editor:"),
+            ("Всего устройств:", "Total devices:"),
+            ("Категорий:", "Categories:"),
+            ("Требуют внимания / отключены:", "Need attention / disabled:"),
+            ("Драйвер:", "Driver:"),
+            ("Питание:", "Power:"),
+            ("Всего в системе:", "Installed total:"),
+            (" пакетов", " packages"),
+            ("суммарный вес", "total size"),
+            ("Неиспользуемых пакетов:", "Orphan packages:"),
+            ("Занято ", "Used "),
+            (" из ", " of "),
+            ("свободно ", "free "),
+            ("Мощность:", "Power:"),
+            ("Загрузка:", "Load:"),
+            ("Полный заряд", "Full"),
+            ("Заряд идёт", "Charging"),
+            ("Заряд не идёт", "Not charging"),
+            ("Разряд", "Discharging"),
+            ("Здоровье ", "Health "),
+            ("Лимит зарядки:", "Charge limit:"),
+            ("Лимит ", "Limit "),
+            ("Системная локаль:", "System locale:"),
+            ("перезайдите в сессию", "re-login required"),
+            ("Профиль питания:", "Power profile:"),
+            ("Понедельник", "Monday"),
+            ("Вторник", "Tuesday"),
+            ("Среда", "Wednesday"),
+            ("Четверг", "Thursday"),
+            ("Пятница", "Friday"),
+            ("Суббота", "Saturday"),
+            ("Воскресенье", "Sunday"),
+            ("понедельник", "Monday"),
+            ("вторник", "Tuesday"),
+            ("среда", "Wednesday"),
+            ("четверг", "Thursday"),
+            ("пятница", "Friday"),
+            ("суббота", "Saturday"),
+            ("воскресенье", "Sunday"),
+            ("от сети", "AC"),
+            ("батарея", "battery"),
+            ("Батарея:", "Battery:"),
+            (" Гц", " Hz"),
+            ("выгружена", "unloaded"),
+            ("спит", "sleeping"),
+            (" Мбит/с", " Mbps"),
+            (" мс]", " ms]"),
+            (" мс", " ms"),
+            (" Вт", " W"),
+            (" МБ", " MB"),
+            (" ГБ", " GB"),
+            (" КБ", " KB"),
+        ):
+            if src in out:
+                out = out.replace(src, dst)
+        return out
     return text
 
 
@@ -716,6 +979,30 @@ def translate_widget_tree(widget: Gtk.Widget, lang: str) -> None:
         widget.set_placeholder_text(tr(orig["ph"], lang))
     if "tip" in orig and orig["tip"]:
         widget.set_tooltip_text(tr(orig["tip"], lang))
+
+    # Переводим пункты выпадающих списков Adw.ComboRow и Gtk.DropDown через expression без ложных сигналов!
+    if isinstance(widget, (Adw.ComboRow, Gtk.DropDown)):
+        model = widget.get_model()
+        if isinstance(model, Gtk.StringList) and getattr(widget, "_i18n_expr_lang", None) != lang:
+            if lang == "ru" and getattr(widget, "_i18n_expr_lang", None) is None:
+                widget._i18n_expr_lang = "ru"
+            else:
+                global SUPPRESS_SIGNALS
+                prev_sup = SUPPRESS_SIGNALS
+                SUPPRESS_SIGNALS = True
+                try:
+                    _lg = lang
+                    expr = Gtk.ClosureExpression.new(
+                        str,
+                        lambda item, _l=_lg: tr(item.get_string(), _l) if item is not None else "",
+                        None,
+                    )
+                    widget.set_expression(expr)
+                    widget._i18n_expr_lang = lang
+                except Exception:
+                    pass
+                finally:
+                    SUPPRESS_SIGNALS = prev_sup
 
     # Обходим дочерние элементы (включая внутренние списки Adw)
     child = widget.get_first_child()
@@ -811,10 +1098,24 @@ def list_installed_locales() -> tuple[list[str], str]:
 
 def set_system_locale(locale_name: str) -> tuple[bool, str]:
     cmd = ["localectl", "set-locale", f"LANG={locale_name}"]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=4.0)
-    if r.returncode == 0:
-        return True, "OK"
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120.0)
+        if r.returncode == 0:
+            return True, "OK"
+        err = (r.stderr or r.stdout or "").strip()
+        if "dismissed" in err.lower() or "cancel" in err.lower() or "not authorized" in err.lower():
+            return False, err or "Authorization cancelled"
+    except subprocess.TimeoutExpired:
+        return False, "Timeout waiting for password"
+    except Exception as exc:
+        err = str(exc)
+
     if shutil.which("pkexec"):
-        r2 = subprocess.run(["pkexec"] + cmd, capture_output=True, text=True, timeout=30.0)
-        return r2.returncode == 0, (r2.stderr or r2.stdout or "").strip()
-    return False, (r.stderr or r.stdout or "").strip()
+        try:
+            r2 = subprocess.run(["pkexec"] + cmd, capture_output=True, text=True, timeout=120.0)
+            return r2.returncode == 0, (r2.stderr or r2.stdout or "").strip()
+        except subprocess.TimeoutExpired:
+            return False, "Timeout waiting for password"
+        except Exception as exc:
+            return False, str(exc)
+    return False, err

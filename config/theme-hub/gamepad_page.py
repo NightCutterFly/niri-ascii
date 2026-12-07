@@ -457,7 +457,7 @@ class GamepadCanvas(Gtk.DrawingArea):
             cr.select_font_face("sans-serif", 0, 0)
             cr.set_font_size(13.0)
             cr.set_source_rgba(0.75, 0.80, 0.88, 0.75)
-            msg = "Подключите геймпад по USB или Bluetooth и нажмите «Обновить»"
+            msg = i18n.tr("Подключите геймпад по USB или Bluetooth и нажмите «Обновить»")
             ext = cr.text_extents(msg)
             cr.move_to((width - ext.width) * 0.5, height * 0.5)
             cr.show_text(msg)
@@ -740,7 +740,7 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
         if not pads or not (0 <= idx < len(pads)):
             state["pad"] = None
             canvas.connected = False
-            info_row.set_subtitle("Контроллеры не обнаружены · подключите по USB или в разделе «Ввод и устройства → Bluetooth»")
+            info_row.set_subtitle(i18n.tr("Контроллеры не обнаружены · подключите по USB или в разделе «Ввод и устройства → Bluetooth»"))
             rumble_btn.set_sensitive(False)
             led_row.set_sensitive(False)
             cal_btn.set_sensitive(False)
@@ -752,7 +752,7 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
         state["pad"] = pad
         bat_s = f" · Батарея: {pad['battery']}%" if pad["battery"] is not None else ""
         perm_s = "" if pad["readable"] else " · НЕТ ПРАВ (добавьте пользователя в группу input)"
-        info_row.set_subtitle(f"{pad['conn']} · {pad['path']} · ID {pad['vendor']}:{pad['product']}{bat_s}{perm_s}")
+        info_row.set_subtitle(i18n.tr(f"{pad['conn']} · {pad['path']} · ID {pad['vendor']}:{pad['product']}{bat_s}{perm_s}"))
         rumble_btn.set_sensitive(bool(pad["writable"]))
         led_row.set_sensitive(bool(pad["leds"]))
         cal_btn.set_sensitive(bool(pad["readable"]))
@@ -1022,6 +1022,10 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
         _apply_led_rgb(r, g, b, f"#{r:02x}{g:02x}{b:02x}")
 
     rescan_btn.connect("clicked", _rescan)
+    canvas_click = Gtk.GestureClick()
+    canvas_click.connect("pressed", lambda *_: _rescan())
+    canvas.add_controller(canvas_click)
+    canvas.set_tooltip_text("Нажмите, чтобы обновить подключение геймпада")
     pad_row.connect("notify::selected", lambda *_: _open_selected_pad())
     dz_row.connect("notify::value", lambda r, _: _apply_deadzone_to_kernel(int(round(r.get_value()))))
     cal_btn.connect("clicked", _on_toggle_calib)

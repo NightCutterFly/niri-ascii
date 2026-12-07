@@ -95,7 +95,7 @@ def _collect_all_devices() -> list[tuple[str, str, list[dict]]]:
         drv_s = d["driver"] or "без драйвера"
         item = {
             "name": d["name"],
-            "subtitle": f"Драйвер: {drv_s} · PCI {d['addr']} · [{d['hw_id']}]{pwr_s}",
+            "subtitle": i18n.tr(f"Драйвер: {drv_s} · PCI {d['addr']} · [{d['hw_id']}]{pwr_s}"),
             "driver": d["driver"] or "—",
             "modules": d["modules"] or "—",
             "addr": f"PCI {d['addr']}",
@@ -492,10 +492,10 @@ def build_devices_page(win) -> Adw.PreferencesPage:
 
         total_devs = sum(len(ds) for _, _, ds in all_cats)
         total_probs = sum(sum(1 for d in ds if d.get("problem")) for _, _, ds in all_cats)
-        summary_row.set_subtitle(
+        summary_row.set_subtitle(i18n.tr(
             f"Всего устройств: {total_devs} · Категорий: {sum(1 for _, _, ds in all_cats if ds)} · "
             f"Требуют внимания / отключены: {total_probs}"
-        )
+        ))
 
         shown_cats = 0
         for cat_title, icon_nm, devs in all_cats:
