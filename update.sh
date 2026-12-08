@@ -161,7 +161,7 @@ for f in "$REPO_DIR/config/ascii-lock/"*; do
   [[ -f "$f" ]] || continue
   bn="$(basename "$f")"
   [[ "$bn" == "config.json" && -f "$HOME/.config/ascii-lock/config.json" ]] && continue
-  if [[ "$bn" == *.c || "$bn" == *.h ]]; then
+  if [[ "$bn" == *.c || "$bn" == *.h || "$bn" == "build.sh" || "$bn" == "gen_atlas_header.py" ]]; then
     if [[ ! -f "$HOME/.config/ascii-lock/$bn" ]] || ! cmp -s "$f" "$HOME/.config/ascii-lock/$bn"; then
       ASCII_CHANGED=1
     fi
