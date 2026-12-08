@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build & lint dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev shellcheck
+
+      - name: Run niri-debug-report redaction tests
+        run: python3 tests/test_debug_report_redaction.py
+
+      - name: Build and run ascii_core clipping tests (ASan + UBSan)
+        run: |
+          gcc -std=gnu17 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined \
+            -Wall -Wextra -Wno-unused-function -Iconfig/ascii-lock \
+            tests/test_ascii_core_clipping.c config/ascii-lock/wlr-screencopy-protocol.c \
+            -o /tmp/test_ascii_core_clipping -lwayland-client -lm
+          /tmp/test_ascii_core_clipping
+
+      - name: Check shell script syntax (bash -n)
+        run: |
+          find . -maxdepth 4 \( -name '*.sh' -o -name 'niri-debug-report' -o -name 'gpu-run' -o -name 'xbox360-run' \) -print0 | sort -z | while IFS= read -r -d '' f; do
+            bash -n "$f"
+          done
+
+      - name: Check Python syntax (py_compile)
+        run: |
+          python3 -m py_compile $(find . -name '*.py' -not -path './.git/*' | sort)
+
+      - name: Run ShellCheck on main scripts
+        run: |
+          shellcheck \
+            install.sh \
+            update.sh \
+            niri-debug-report \
+            gpu-run \
+            xbox360-run \
+            config/ascii-lock/build.sh \
+            config/ascii-lock/install-login.sh \
+            config/theme-hub/gpu-policy-helper.sh
