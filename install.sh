@@ -11,9 +11,8 @@ PACMAN_REQUIRED=(
   niri xwayland-satellite
   rofi swaync kitty
   awww jq bc socat libnotify
-  python python-gobject python-cairo python-pillow python-numpy gtk4 libadwaita pango
+  python python-gobject python-cairo python-pillow python-numpy gtk4 libadwaita
   gcc pkgconf wayland wayland-protocols libxkbcommon pam
-  ttf-jetbrains-mono-nerd
 )
 
 PACMAN_OPTIONAL=(
@@ -21,7 +20,7 @@ PACMAN_OPTIONAL=(
   wlsunset hypridle hyprlock
   brightnessctl playerctl pamixer wireplumber pipewire-pulse pavucontrol
   wl-clipboard cliphist satty wf-recorder slurp grim
-  ffmpeg shader-slang noto-fonts noto-fonts-cjk noto-fonts-emoji
+  ffmpeg shader-slang pango ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
   polkit-gnome networkmanager bluez-utils
   pciutils power-profiles-daemon upower papirus-icon-theme
   xdg-desktop-portal-gtk xdg-desktop-portal-gnome
@@ -85,31 +84,21 @@ else
   fi
 fi
 
-INPUT_GROUP_ADDED=0
-if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
-  read -rp "Add $USER to 'input' group (for shake-to-find cursor & gamepad monitor)? [y/N] " inp_ans
-  if [[ "${inp_ans:-N}" =~ ^[Yy]$ ]]; then
-    if sudo usermod -aG input "$USER" 2>/dev/null; then
-      INPUT_GROUP_ADDED=1
-    fi
-  fi
-fi
-
 echo "==> Preflight: verifying required dependencies before modifying ~/.config..."
 MISSING_CMDS=()
 MISSING_PKGS=()
 MISSING_AUR=()
 
-for cmd in niri eww rofi swaync kitty python3 jq gcc; do
+for cmd in niri xwayland-satellite eww rofi swaync kitty awww jq bc socat notify-send python3 gcc pkg-config; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     MISSING_CMDS+=("$cmd")
-    if [[ "$cmd" == "eww" ]]; then
-      MISSING_AUR+=("eww")
-    elif [[ "$cmd" == "python3" ]]; then
-      MISSING_PKGS+=("python")
-    else
-      MISSING_PKGS+=("$cmd")
-    fi
+    case "$cmd" in
+      eww) MISSING_AUR+=("eww") ;;
+      python3) MISSING_PKGS+=("python") ;;
+      notify-send) MISSING_PKGS+=("libnotify") ;;
+      pkg-config) MISSING_PKGS+=("pkgconf") ;;
+      *) MISSING_PKGS+=("$cmd") ;;
+    esac
   fi
 done
 
@@ -118,6 +107,36 @@ if command -v python3 >/dev/null 2>&1; then
     MISSING_CMDS+=("python3-gi(Gtk4/Adw1)")
     MISSING_PKGS+=("python-gobject" "gtk4" "libadwaita")
   fi
+  if ! python3 -c "import cairo" >/dev/null 2>&1; then
+    MISSING_CMDS+=("python3-cairo")
+    MISSING_PKGS+=("python-cairo")
+  fi
+  if ! python3 -c "import PIL" >/dev/null 2>&1; then
+    MISSING_CMDS+=("python3-pillow")
+    MISSING_PKGS+=("python-pillow")
+  fi
+  if ! python3 -c "import numpy" >/dev/null 2>&1; then
+    MISSING_CMDS+=("python3-numpy")
+    MISSING_PKGS+=("python-numpy")
+  fi
+fi
+
+if command -v pkg-config >/dev/null 2>&1; then
+  for pc in wayland-client wayland-protocols xkbcommon; do
+    if ! pkg-config --exists "$pc" >/dev/null 2>&1; then
+      MISSING_CMDS+=("pkg:$pc")
+      case "$pc" in
+        wayland-client) MISSING_PKGS+=("wayland") ;;
+        wayland-protocols) MISSING_PKGS+=("wayland-protocols") ;;
+        xkbcommon) MISSING_PKGS+=("libxkbcommon") ;;
+      esac
+    fi
+  done
+fi
+
+if [[ ! -f /usr/include/security/pam_appl.h ]]; then
+  MISSING_CMDS+=("pam(pam_appl.h)")
+  MISSING_PKGS+=("pam")
 fi
 
 if [[ "${#MISSING_CMDS[@]}" -gt 0 ]]; then
@@ -138,6 +157,16 @@ if [[ "${#MISSING_CMDS[@]}" -gt 0 ]]; then
   fi
   echo "  Optional video wallpapers (not required): yay -S --needed ${AUR_OPTIONAL[*]}" >&2
   exit 1
+fi
+
+INPUT_GROUP_ADDED=0
+if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+  read -rp "Add $USER to 'input' group (for shake-to-find cursor & gamepad monitor)? [y/N] " inp_ans
+  if [[ "${inp_ans:-N}" =~ ^[Yy]$ ]]; then
+    if sudo usermod -aG input "$USER" 2>/dev/null; then
+      INPUT_GROUP_ADDED=1
+    fi
+  fi
 fi
 
 echo "==> [3/6] Creating user directories, backing up configs to $BACKUP_DIR & installing dotfiles..."
