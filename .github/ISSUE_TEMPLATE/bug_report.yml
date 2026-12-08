@@ -7,11 +7,43 @@ body:
     attributes:
       value: |
         Please check `KNOWN_ISSUES.md` first. If you attach a `niri-debug-report` file, **review it manually before posting** to ensure no private data remains.
+  - type: dropdown
+    id: context
+    attributes:
+      label: Context
+      description: When did the issue occur?
+      options:
+        - Normal usage
+        - Fresh installation (install.sh)
+        - Update (update.sh)
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - Niri WM / config
+        - Eww bar / popups
+        - ASCII Lock / Greetd
+        - Theme Hub / Welcome app
+        - Rofi / SwayNC / Kitty
+        - Installer / Updater (install.sh / update.sh)
+        - niri-debug-report / Other
+    validations:
+      required: true
   - type: textarea
     id: description
     attributes:
-      label: What happened?
-      description: Describe the issue clearly.
+      label: What happened? (Actual behavior)
+      description: Describe the actual behavior clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
     validations:
       required: true
   - type: textarea
@@ -24,15 +56,43 @@ body:
     validations:
       required: true
   - type: input
+    id: niri_ascii_version
+    attributes:
+      label: Niri ASCII version
+      placeholder: "e.g. 0.1.0-alpha.1 or commit hash"
+    validations:
+      required: true
+  - type: input
+    id: niri_version
+    attributes:
+      label: Niri version
+      placeholder: "e.g. niri 25.02 (from `niri --version`)"
+    validations:
+      required: true
+  - type: input
     id: distro
     attributes:
       label: Distribution & Kernel
-      placeholder: "e.g. CachyOS / Arch Linux, kernel version"
+      placeholder: "e.g. CachyOS / Arch Linux, 6.13.x"
     validations:
       required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: "e.g. AMD Ryzen 7 7840HS / Intel Core i7-13700H"
+    validations:
+      required: false
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      placeholder: "e.g. AMD Radeon 780M + NVIDIA RTX 4060"
+    validations:
+      required: false
   - type: textarea
     id: debug_report
     attributes:
       label: Debug report (optional)
-      description: Run `niri-debug-report` (or Theme Hub -> Autostart & System -> Collect Bug Report) and paste the reviewed output here.
+      description: Run `niri-debug-report` (or Theme Hub -> Autostart & System -> Collect Bug Report), **review it manually for any remaining private data**, and paste the output here.
       render: text
