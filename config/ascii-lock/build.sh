@@ -43,15 +43,28 @@ else
   echo "Note: python-cairo not installed, using prebuilt atlas_data.h"
 fi
 
+BUILD_TMP="$(mktemp -d "$DIR/.build.XXXXXX")"
+cleanup() {
+  rm -rf "$BUILD_TMP"
+}
+trap cleanup EXIT
+
 CC="${CC:-gcc}"
 "$CC" -std=gnu17 -O3 -march=native -fopenmp -shared -fPIC \
   ascii_core.c wlr-screencopy-protocol.c \
-  -o ascii_core.so -lwayland-client -lm
+  -o "$BUILD_TMP/ascii_core.so" -lwayland-client -lm
 
 "$CC" -std=gnu17 -O3 -march=native -fopenmp -Wall -Wno-unused-function \
   ascii_lock.c wlr-screencopy-protocol.c wlr-layer-shell-protocol.c \
   ext-session-lock-protocol.c viewporter-protocol.c \
-  -o ascii-lock -lwayland-client -lxkbcommon -lm -lpthread -ldl
+  -o "$BUILD_TMP/ascii-lock" -lwayland-client -lxkbcommon -lm -lpthread -ldl
 
-chmod 755 ascii_core.so ascii-lock
+chmod 755 "$BUILD_TMP/ascii_core.so" "$BUILD_TMP/ascii-lock"
+if [[ ! -s "$BUILD_TMP/ascii_core.so" || ! -x "$BUILD_TMP/ascii_core.so" || ! -s "$BUILD_TMP/ascii-lock" || ! -x "$BUILD_TMP/ascii-lock" ]]; then
+  echo "Error: build verification failed; keeping existing binaries." >&2
+  exit 1
+fi
+
+mv -f "$BUILD_TMP/ascii_core.so" "$DIR/ascii_core.so"
+mv -f "$BUILD_TMP/ascii-lock" "$DIR/ascii-lock"
 echo "Built $DIR/ascii_core.so and $DIR/ascii-lock"
