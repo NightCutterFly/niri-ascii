@@ -133,11 +133,19 @@ for f in "$REPO_DIR/config/niri/"*; do
   sed "s|__USER_HOME__|$HOME|g" "$f" > "$HOME/.config/niri/$bn"
 done
 
-# 4. Rofi scripts (keep rofi/top-apps.json)
+# 4. Rofi scripts (keep rofi/top-apps.json; backup previous scripts & launcher.sh)
 if [[ -d "$REPO_DIR/config/rofi/scripts" ]]; then
+  if [[ -d "$HOME/.config/rofi/scripts" ]]; then
+    mkdir -p "$BAK_DIR/rofi/scripts"
+    cp -a "$HOME/.config/rofi/scripts/." "$BAK_DIR/rofi/scripts/" 2>/dev/null || true
+  fi
   cp -a "$REPO_DIR/config/rofi/scripts/." "$HOME/.config/rofi/scripts/"
 fi
 if [[ -f "$REPO_DIR/config/rofi/launchers/type-7/launcher.sh" ]]; then
+  if [[ -f "$HOME/.config/rofi/launchers/type-7/launcher.sh" ]]; then
+    mkdir -p "$BAK_DIR/rofi"
+    cp -a "$HOME/.config/rofi/launchers/type-7/launcher.sh" "$BAK_DIR/rofi/launcher.sh"
+  fi
   cp -a "$REPO_DIR/config/rofi/launchers/type-7/launcher.sh" "$HOME/.config/rofi/launchers/type-7/launcher.sh"
 fi
 
@@ -200,7 +208,11 @@ python3 "$HOME/.config/theme-hub/apply.py" || true
 if command -v niri >/dev/null 2>&1; then
   val_out="$(niri validate 2>&1 || true)"
   if ! niri validate >/dev/null 2>&1; then
+    [[ -f "$HOME/.config/niri/theme.kdl" ]] && cp -a "$HOME/.config/niri/theme.kdl" "$BAK_DIR/theme.kdl"
     if echo "$val_out" | grep -qiE 'blur|background-effect'; then
+      mkdir -p "$BAK_DIR/niri-pre-compat"
+      [[ -f "$HOME/.config/niri/config.kdl" ]] && cp -a "$HOME/.config/niri/config.kdl" "$BAK_DIR/niri-pre-compat/config.kdl"
+      [[ -f "$HOME/.config/niri/theme.kdl" ]] && cp -a "$HOME/.config/niri/theme.kdl" "$BAK_DIR/niri-pre-compat/theme.kdl"
       python3 - <<'PY'
 import re
 from pathlib import Path
@@ -211,9 +223,10 @@ for name in ("config.kdl", "theme.kdl"):
         p.write_text(txt, encoding="utf-8")
 PY
     fi
-    if ! niri validate >/dev/null 2>&1 && [[ -f "$BAK_DIR/config.kdl" ]]; then
-      echo "WARNING: updated config.kdl failed validation — restoring your previous config.kdl!"
-      cp -a "$BAK_DIR/config.kdl" "$HOME/.config/niri/config.kdl"
+    if ! niri validate >/dev/null 2>&1; then
+      echo "WARNING: updated Niri config failed validation — restoring previous config.kdl & theme.kdl!"
+      [[ -f "$BAK_DIR/config.kdl" ]] && cp -a "$BAK_DIR/config.kdl" "$HOME/.config/niri/config.kdl"
+      [[ -f "$BAK_DIR/theme.kdl" ]] && cp -a "$BAK_DIR/theme.kdl" "$HOME/.config/niri/theme.kdl"
     fi
   fi
 fi
