@@ -159,7 +159,7 @@ for f in "$REPO_DIR/config/ascii-lock/"*; do
 done
 
 # 7. Local bin, desktop entries & Telegram Wayland WebKit shim
-for b in gpu-run xbox360-run; do
+for b in gpu-run xbox360-run niri-debug-report; do
   [[ -f "$REPO_DIR/$b" ]] && install -m 755 "$REPO_DIR/$b" "$HOME/.local/bin/$b"
 done
 for d in theme-hub.desktop niri-welcome.desktop; do

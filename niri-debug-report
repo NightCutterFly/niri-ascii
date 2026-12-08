@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# niri-debug-report — безопасный сборщик отчёта об ошибке для Niri ASCII Desktop.
+# Собирает ядро, lspci, niri msg outputs, niri validate, логи Theme Hub и
+# последние ошибки systemd в один .txt файл БЕЗ личных данных и конфигов VPN/Xray.
+#
+# Использование:
+#   niri-debug-report [путь_к_файлу.txt]
+# ==============================================================================
+set -u
+
+OUT="${1:-$HOME/niri-debug-report-$(date '+%Y%m%d-%H%M%S').txt}"
+USER_NAME="${USER:-$(id -un 2>/dev/null || echo user)}"
+HOME_DIR="$HOME"
+
+sanitize() {
+  sed -E \
+    -e "s|$HOME_DIR|/home/<USER>|g" \
+    -e "s|/home/$USER_NAME|/home/<USER>|g" \
+    -e "s|(vless|vmess|trojan|ss)://[^[:space:]\"']+|\1://<REDACTED>|g" \
+    -e "s|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|<UUID>|g" \
+    -e "s/(token|password|passwd|secret|pbk|sid)=([^&[:space:]\"']+)/\1=<REDACTED>/gi"
+}
+
+section() {
+  printf '\n==================== %s ====================\n' "$1"
+}
+
+{
+  echo "Niri ASCII Desktop — Debug Report"
+  echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z')"
+  echo "Note: VPN/Xray configs, credentials, UUIDs and home username are stripped."
+
+  section "SYSTEM & VERSIONS"
+  uname -a 2>&1 || true
+  grep -E '^(PRETTY_NAME|ID|BUILD_ID)=' /etc/os-release 2>/dev/null || true
+  command -v niri >/dev/null 2>&1 && niri --version 2>&1 || echo "niri: not found"
+  command -v eww >/dev/null 2>&1 && eww --version 2>&1 || echo "eww: not found"
+  free -h 2>&1 | head -n 3 || true
+  df -h / 2>&1 || true
+
+  section "HARDWARE & GPUS (lspci)"
+  if command -v lspci >/dev/null 2>&1; then
+    lspci -nnk 2>/dev/null | grep -A3 -E 'VGA|3D|Display' || true
+  else
+    echo "lspci not installed"
+  fi
+  if [[ -x "$HOME/.config/theme-hub/gpu_detect.py" ]]; then
+    echo "--- gpu_detect.py ---"
+    python3 "$HOME/.config/theme-hub/gpu_detect.py" 2>&1 || true
+  fi
+
+  section "NIRI OUTPUTS & VALIDATION"
+  if command -v niri >/dev/null 2>&1; then
+    niri validate 2>&1 || true
+    echo "--- niri msg outputs ---"
+    niri msg outputs 2>&1 || true
+  fi
+
+  section "EWW & USER SERVICES"
+  command -v eww >/dev/null 2>&1 && timeout 2 eww active-windows 2>&1 || true
+  echo "--- failed user units ---"
+  systemctl --user --failed --no-pager 2>&1 || true
+  echo "--- desktop user units ---"
+  for u in theme-hub-daemon.service gpu-switch-daemon.service ps-button-steam.service polkit-gnome-agent.service; do
+    printf "  %-32s %s\n" "$u" "$(systemctl --user is-active "$u" 2>/dev/null || true)"
+  done
+
+  section "THEME HUB DAEMON LOGS (last 60)"
+  journalctl --user -u theme-hub-daemon.service -n 60 --no-pager 2>&1 || true
+
+  section "USER SYSTEMD ERRORS (current boot, last 40)"
+  journalctl --user -b -p err -n 40 --no-pager 2>&1 || true
+
+  section "SYSTEM ERRORS (current boot, last 25)"
+  journalctl -b -p err -n 25 --no-pager 2>&1 || true
+
+  section "EWW LOGS (tail)"
+  latest_eww_log="$(ls -t "$HOME/.cache/eww/"*.log 2>/dev/null | head -n1 || true)"
+  if [[ -n "$latest_eww_log" && -r "$latest_eww_log" ]]; then
+    tail -n 25 "$latest_eww_log" 2>&1 || true
+  else
+    echo "(no eww log file)"
+  fi
+} | sanitize > "$OUT"
+
+echo "$OUT"

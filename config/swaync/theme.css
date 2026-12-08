@@ -1,29 +1,29 @@
 /* Сгенерировано Theme Hub */
 :root {
-  --cc-bg: rgba(25, 27, 28, 0.76);
-  --noti-border-color: rgba(223, 236, 240, 0.15);
-  --noti-bg: 25, 27, 28;
+  --cc-bg: rgba(21, 19, 28, 0.76);
+  --noti-border-color: rgba(227, 223, 240, 0.15);
+  --noti-bg: 21, 19, 28;
   --noti-bg-alpha: 0.76;
-  --noti-bg-darker: rgb(15, 17, 18);
-  --noti-bg-hover: rgb(42, 45, 46);
-  --noti-bg-focus: rgba(42, 45, 46, 0.75);
-  --noti-close-bg: rgba(223, 236, 240, 0.10);
-  --noti-close-bg-hover: rgba(223, 236, 240, 0.18);
-  --text-color: #dfecf0;
-  --text-color-disabled: rgba(223, 236, 240, 0.45);
-  --bg-selected: #8ad8ed;
+  --noti-bg-darker: rgb(11, 9, 18);
+  --noti-bg-hover: rgb(35, 32, 46);
+  --noti-bg-focus: rgba(35, 32, 46, 0.75);
+  --noti-close-bg: rgba(227, 223, 240, 0.10);
+  --noti-close-bg-hover: rgba(227, 223, 240, 0.18);
+  --text-color: #e3dff0;
+  --text-color-disabled: rgba(227, 223, 240, 0.45);
+  --bg-selected: #6e47ed;
   --border-radius: 10px;
 }
 
-@define-color cc-bg rgba(25, 27, 28, 0.76);
-@define-color noti-border-color rgba(223, 236, 240, 0.15);
-@define-color noti-bg rgba(25, 27, 28, 0.76);
-@define-color noti-bg-opaque #191b1c;
-@define-color noti-bg-darker #191b1c;
-@define-color noti-bg-hover #2a2d2e;
-@define-color noti-bg-hover-opaque #2a2d2e;
-@define-color text-color #dfecf0;
-@define-color bg-selected #8ad8ed;
+@define-color cc-bg rgba(21, 19, 28, 0.76);
+@define-color noti-border-color rgba(227, 223, 240, 0.15);
+@define-color noti-bg rgba(21, 19, 28, 0.76);
+@define-color noti-bg-opaque #15131c;
+@define-color noti-bg-darker #15131c;
+@define-color noti-bg-hover #23202e;
+@define-color noti-bg-hover-opaque #23202e;
+@define-color text-color #e3dff0;
+@define-color bg-selected #6e47ed;
 
 * {
   font-family: "Noto Sans", "Noto Sans CJK JP", "Noto Color Emoji", sans-serif;
@@ -36,7 +36,7 @@
 }
 
 .notification-row .notification-background .notification:hover {
-  border-color: rgba(138, 216, 237, 0.45);
+  border-color: rgba(110, 71, 237, 0.45);
 }
 
 .notification-row .notification-background .notification .notification-default-action,
@@ -58,5 +58,5 @@
     rgba(0, 0, 0, 0.12) 2px,
     rgba(0, 0, 0, 0.12) 3px
   );
-  border-left: 3px solid #8ad8ed;
+  border-left: 3px solid #6e47ed;
 }

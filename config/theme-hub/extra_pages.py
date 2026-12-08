@@ -1678,6 +1678,40 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
     bak_row.add_suffix(bak_btn)
     hw_group.add(bak_row)
 
+    dbg_row = Adw.ActionRow(
+        title="Собрать отчёт об ошибке",
+        subtitle="Ядро, lspci, мониторы и логи в один .txt (без VPN и паролей)",
+    )
+    dbg_btn = Gtk.Button(label="Собрать", valign=Gtk.Align.CENTER)
+
+    def _on_debug_report(*_):
+        dbg_btn.set_sensitive(False)
+        win.show_toast("Сбор отчёта об ошибке…")
+
+        def _w():
+            script = HOME / ".local/bin/niri-debug-report"
+            cmd = [str(script)] if script.is_file() else ["niri-debug-report"]
+            rc, out, err = sp.run_cmd(cmd, timeout=20.0)
+            path_str = out.splitlines()[-1].strip() if (rc == 0 and out) else ""
+
+            def _done():
+                dbg_btn.set_sensitive(True)
+                if rc == 0 and path_str:
+                    if shutil.which("wl-copy"):
+                        subprocess.Popen(["wl-copy", path_str], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    win.show_toast(f"Отчёт сохранён: {Path(path_str).name}")
+                else:
+                    win.show_toast(f"Ошибка отчёта: {(err or 'niri-debug-report не найден')[:70]}")
+                return False
+
+            GLib.idle_add(_done)
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    dbg_btn.connect("clicked", _on_debug_report)
+    dbg_row.add_suffix(dbg_btn)
+    hw_group.add(dbg_row)
+
     if (CFG / "theme-hub" / "repo_builder.py").is_file():
         gh_row = Adw.ActionRow(
             title="Собрать готовый GitHub-репозиторий",

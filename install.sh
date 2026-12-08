@@ -151,14 +151,12 @@ chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
          "$HOME/.config/rofi/scripts/"*.py \
          "$HOME/.config/rofi/launchers/type-7/launcher.sh" 2>/dev/null || true
 
-if [[ -f "$REPO_DIR/gpu-run" ]]; then
-  mkdir -p "$HOME/.local/bin"
-  install -m 755 "$REPO_DIR/gpu-run" "$HOME/.local/bin/gpu-run"
-fi
-if [[ -f "$REPO_DIR/xbox360-run" ]]; then
-  mkdir -p "$HOME/.local/bin"
-  install -m 755 "$REPO_DIR/xbox360-run" "$HOME/.local/bin/xbox360-run"
-fi
+for bin_name in gpu-run xbox360-run niri-debug-report; do
+  if [[ -f "$REPO_DIR/$bin_name" ]]; then
+    mkdir -p "$HOME/.local/bin"
+    install -m 755 "$REPO_DIR/$bin_name" "$HOME/.local/bin/$bin_name"
+  fi
+done
 
 if [[ -f "$REPO_DIR/theme-hub.desktop" ]]; then
   sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/theme-hub.desktop" > "$HOME/.local/share/applications/theme-hub.desktop"
