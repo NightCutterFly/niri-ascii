@@ -150,8 +150,17 @@ curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/upda
 ├── xbox360-run       # Per-game Xbox 360 controller wrapper
 ├── install.sh        # Automated Arch/CachyOS installer with backup & validation
 ├── update.sh         # Safe in-place updater (preserves all personal settings)
+├── LICENSE           # GNU General Public License v3.0
+├── THIRD_PARTY_NOTICES.md
 └── README.md
 ```
+
+---
+
+## License
+
+This repository is distributed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for the full text.
+Third-party attributions and licenses (including `adi1090x/rofi` and Wayland protocol headers) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
