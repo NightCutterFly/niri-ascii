@@ -101,8 +101,10 @@ for sub in themes layouts; do
   fi
 done
 
-# 2. Eww (panel + scripts + icons, rewriting __USER_HOME__ -> $HOME)
+# 2. Eww (panel + scripts + icons, rewriting __USER_HOME__ -> $HOME; backup previous files first)
+mkdir -p "$BAK_DIR/eww/scripts"
 for f in eww.yuck eww.scss start.sh; do
+  [[ -f "$HOME/.config/eww/$f" ]] && cp -a "$HOME/.config/eww/$f" "$BAK_DIR/eww/$f"
   if [[ -f "$REPO_DIR/config/eww/$f" ]]; then
     sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/config/eww/$f" > "$HOME/.config/eww/$f"
   fi
@@ -111,6 +113,7 @@ if [[ -d "$REPO_DIR/config/eww/scripts" ]]; then
   for f in "$REPO_DIR/config/eww/scripts/"*; do
     [[ -f "$f" ]] || continue
     bn="$(basename "$f")"
+    [[ -f "$HOME/.config/eww/scripts/$bn" ]] && cp -a "$HOME/.config/eww/scripts/$bn" "$BAK_DIR/eww/scripts/$bn"
     sed "s|__USER_HOME__|$HOME|g" "$f" > "$HOME/.config/eww/scripts/$bn"
   done
 fi
@@ -245,5 +248,9 @@ fi
 
 echo ""
 echo "============================================================"
-echo "  Update complete! All personal settings were preserved."
+echo "  Update complete!"
+echo "  Preserved: Theme Hub state, niri/settings.kdl, VPN/Xray,"
+echo "             rofi/top-apps.json, ascii-lock/config.json."
+echo "  Backup of previous config.kdl & Eww files:"
+echo "    $BAK_DIR"
 echo "============================================================"
