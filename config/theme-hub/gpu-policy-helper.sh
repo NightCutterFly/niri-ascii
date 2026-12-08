@@ -12,6 +12,11 @@ case "$MODE" in
   *) echo "Неизвестный режим: $MODE" >&2; exit 2 ;;
 esac
 
+case "$ACTION" in
+  wake|sleep|auto) ;;
+  *) echo "Неизвестное действие: $ACTION" >&2; exit 2 ;;
+esac
+
 TDP=0
 if [[ -r "$CONF" ]]; then
   TDP="$(awk -F= '/^TDP_WATTS=/{print $2; exit}' "$CONF" 2>/dev/null || echo 0)"
