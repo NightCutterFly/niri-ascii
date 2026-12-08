@@ -1,6 +1,8 @@
 # Known Issues & Limitations
 
+- **Alpha Release Status (`0.1.0-alpha.1`):** Niri ASCII is currently in early Alpha. Configuration layouts, helper scripts, and installer behavior may change between releases.
 - **Arch Linux / CachyOS Target:** `install.sh` and the 1-click app installer in `welcome.py` rely on `pacman` (and `paru`/`yay` for AUR packages such as `eww` and optional `mpvpaper`). Other distributions require manual dependency installation.
+- **Installer Directory Replacement:** `install.sh` replaces managed directories under `~/.config/` (`niri`, `eww`, `rofi`, `kitty`, `swaync`, `hypr`, `ascii-lock`, `theme-hub`) after creating a full backup in `~/.config-backup-<timestamp>` and preserving personal Theme Hub JSON state files. Review existing customizations before running a fresh install; use `update.sh` for in-place updates.
 - **`blur` / `background-effect` in Niri:** Standard Niri releases without blur/background-effect support will fail validation on `blur { ... }` blocks. `install.sh` and `update.sh` automatically strip these blocks as a compatibility fallback when `niri validate` reports a blur error.
 - **`input` Group Requirement:** `cursor-shake.py` and the live gamepad tester in Theme Hub require read access to `/dev/input/event*` (membership in the `input` group) and a re-login/reboot after being added.
 - **Optional Video Wallpapers:** MP4/WebM/MKV live wallpapers require `mpvpaper` (AUR). Without it, static and GIF/WebP wallpapers still work via `awww`.
