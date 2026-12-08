@@ -17,7 +17,7 @@ jobs:
       - name: Install build & lint dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev shellcheck
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev shellcheck
 
       - name: Run niri-debug-report redaction tests
         run: python3 tests/test_debug_report_redaction.py
@@ -29,6 +29,12 @@ jobs:
             tests/test_ascii_core_clipping.c config/ascii-lock/wlr-screencopy-protocol.c \
             -o /tmp/test_ascii_core_clipping -lwayland-client -lm
           /tmp/test_ascii_core_clipping
+
+      - name: Build ascii_core.so and ascii-lock
+        run: |
+          bash config/ascii-lock/build.sh
+          test -x config/ascii-lock/ascii_core.so
+          test -x config/ascii-lock/ascii-lock
 
       - name: Check shell script syntax (bash -n)
         run: |

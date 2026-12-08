@@ -155,17 +155,11 @@ if [[ -f "$REPO_DIR/config/swaync/config.json" && ! -f "$HOME/.config/swaync/con
   cp -a "$REPO_DIR/config/swaync/config.json" "$HOME/.config/swaync/config.json"
 fi
 
-# 6. ASCII-Lock sources (keep user's ascii-lock/config.json; rebuild C binary only if changed)
-ASCII_CHANGED=0
+# 6. ASCII-Lock sources (keep user's ascii-lock/config.json; rebuild C binary based on persistent build hash)
 for f in "$REPO_DIR/config/ascii-lock/"*; do
   [[ -f "$f" ]] || continue
   bn="$(basename "$f")"
   [[ "$bn" == "config.json" && -f "$HOME/.config/ascii-lock/config.json" ]] && continue
-  if [[ "$bn" == *.c || "$bn" == *.h || "$bn" == "build.sh" || "$bn" == "gen_atlas_header.py" ]]; then
-    if [[ ! -f "$HOME/.config/ascii-lock/$bn" ]] || ! cmp -s "$f" "$HOME/.config/ascii-lock/$bn"; then
-      ASCII_CHANGED=1
-    fi
-  fi
   cp -a "$f" "$HOME/.config/ascii-lock/$bn"
 done
 
@@ -197,18 +191,50 @@ chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
          "$HOME/.config/rofi/scripts/"*.py \
          "$HOME/.config/rofi/launchers/type-7/launcher.sh" 2>/dev/null || true
 
+ascii_lock_sources_hash() {
+  local dir="$1"
+  local files=()
+  local f
+  for f in "$dir"/*.c "$dir"/*.h "$dir"/*.xml "$dir/build.sh" "$dir/gen_atlas_header.py"; do
+    [[ -f "$f" ]] && files+=("$f")
+  done
+  if [[ "${#files[@]}" -eq 0 ]]; then
+    echo ""
+    return 0
+  fi
+  LC_ALL=C printf '%s\n' "${files[@]}" | LC_ALL=C sort -u | while IFS= read -r p; do
+    sha256sum "$p"
+  done | sha256sum | awk '{print $1}'
+}
+
 echo "==> [2/4] Rebuilding native ASCII-Lock if needed..."
-if (( ASCII_CHANGED == 1 )) && [[ -x "$HOME/.config/ascii-lock/build.sh" ]] && command -v gcc >/dev/null 2>&1; then
-  "$HOME/.config/ascii-lock/build.sh" || echo "Warning: ascii-lock rebuild failed."
+ASCII_DIR="$HOME/.config/ascii-lock"
+ASCII_MARKER="$ASCII_DIR/.build-sources.sha256"
+CUR_ASCII_HASH="$(ascii_lock_sources_hash "$ASCII_DIR")"
+BUILT_ASCII_HASH="$(cat "$ASCII_MARKER" 2>/dev/null || true)"
+if [[ -x "$ASCII_DIR/build.sh" ]] && command -v gcc >/dev/null 2>&1; then
+  if [[ "$CUR_ASCII_HASH" != "$BUILT_ASCII_HASH" || ! -s "$ASCII_DIR/ascii-lock" || ! -x "$ASCII_DIR/ascii-lock" || ! -s "$ASCII_DIR/ascii_core.so" || ! -x "$ASCII_DIR/ascii_core.so" ]]; then
+    if "$ASCII_DIR/build.sh"; then
+      if [[ -s "$ASCII_DIR/ascii-lock" && -x "$ASCII_DIR/ascii-lock" && -s "$ASCII_DIR/ascii_core.so" && -x "$ASCII_DIR/ascii_core.so" ]]; then
+        printf '%s\n' "$CUR_ASCII_HASH" > "$ASCII_MARKER"
+      else
+        echo "Warning: ascii-lock binaries missing or not executable after build; marker not updated." >&2
+      fi
+    else
+      echo "Warning: ascii-lock rebuild failed; keeping existing binaries and will retry on next update." >&2
+    fi
+  fi
 fi
 
 echo "==> [3/4] Re-applying your theme & validating Niri config..."
+if [[ -f "$HOME/.config/niri/theme.kdl" && ! -f "$BAK_DIR/theme.kdl" ]]; then
+  cp -a "$HOME/.config/niri/theme.kdl" "$BAK_DIR/theme.kdl"
+fi
 python3 "$HOME/.config/theme-hub/apply.py" || true
 
 if command -v niri >/dev/null 2>&1; then
   val_out="$(niri validate 2>&1 || true)"
   if ! niri validate >/dev/null 2>&1; then
-    [[ -f "$HOME/.config/niri/theme.kdl" ]] && cp -a "$HOME/.config/niri/theme.kdl" "$BAK_DIR/theme.kdl"
     if grep -qiE 'blur|background-effect' <<< "$val_out"; then
       mkdir -p "$BAK_DIR/niri-pre-compat"
       [[ -f "$HOME/.config/niri/config.kdl" ]] && cp -a "$HOME/.config/niri/config.kdl" "$BAK_DIR/niri-pre-compat/config.kdl"

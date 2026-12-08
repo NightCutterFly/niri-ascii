@@ -200,6 +200,10 @@ for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
       for f in state.json system-state.json firewall-state.json wallpaper.json gamepad-calib.json gpu-state.json vpn-state.json welcome.json; do
         [[ -f "$HOME/.config/theme-hub/$f" ]] && cp -a "$HOME/.config/theme-hub/$f" "$KEEP_TMP/" || true
       done
+      if [[ -f "$HOME/.config/theme-hub/themes/99-wallpaper.json" ]]; then
+        mkdir -p "$KEEP_TMP/themes"
+        cp -a "$HOME/.config/theme-hub/themes/99-wallpaper.json" "$KEEP_TMP/themes/" || true
+      fi
     fi
     rm -rf "$HOME/.config/$d"
     cp -a "$REPO_DIR/config/$d" "$HOME/.config/$d"
