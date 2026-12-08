@@ -79,9 +79,11 @@ fi
 
 INPUT_GROUP_ADDED=0
 if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
-  echo "Adding $USER to 'input' group (required for shake-to-find cursor enlargement)..."
-  if sudo usermod -aG input "$USER" 2>/dev/null; then
-    INPUT_GROUP_ADDED=1
+  read -rp "Add $USER to 'input' group (for shake-to-find cursor & gamepad monitor)? [y/N] " inp_ans
+  if [[ "${inp_ans:-N}" =~ ^[Yy]$ ]]; then
+    if sudo usermod -aG input "$USER" 2>/dev/null; then
+      INPUT_GROUP_ADDED=1
+    fi
   fi
 fi
 
@@ -242,9 +244,11 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   setsid -f python3 "$HOME/.config/theme-hub/welcome.py" --autostart >/dev/null 2>&1 </dev/null
 fi
 
-read -rp "Enable ASCII Greetd system login screen (replaces SDDM/GDM on next boot)? [Y/n] " g_ans
-if [[ "${g_ans:-Y}" =~ ^[Yy]$ ]] && [[ -x "$HOME/.config/ascii-lock/install-login.sh" ]]; then
+read -rp "Replace system login screen (SDDM/GDM) with ASCII Greetd on next boot? [y/N] " g_ans
+if [[ "${g_ans:-N}" =~ ^[Yy]$ ]] && [[ -x "$HOME/.config/ascii-lock/install-login.sh" ]]; then
   sudo "$HOME/.config/ascii-lock/install-login.sh" || echo "Warning: install-login.sh failed."
+else
+  echo "Skipped Greetd login screen (you can enable it later in Theme Hub -> Lock & Login)."
 fi
 
 echo ""
