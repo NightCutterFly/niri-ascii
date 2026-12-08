@@ -712,11 +712,13 @@ static void draw_particle_band(uint32_t *out_argb, int w, int cell_w, int cell_h
     int dy_end = (iy + cell_h > band_y1) ? (band_y1 - iy) : cell_h;
     int dx_start = ix < 0 ? -ix : 0;
     int dx_end = (ix + cell_w > w) ? (w - ix) : cell_w;
+    if (dx_start >= dx_end || dy_start >= dy_end) return;
+
     int has_bg = (bga > 0);
 
     for (int dy = dy_start; dy < dy_end; dy++) {
-        uint32_t *dst = out_argb + (size_t)(iy + dy) * (size_t)w + (size_t)ix;
-        const uint8_t *grow = g_bmp + dy * cell_w;
+        uint32_t *row = out_argb + (size_t)(iy + dy) * (size_t)w;
+        const uint8_t *grow = g_bmp + (size_t)dy * (size_t)cell_w;
         for (int dx = dx_start; dx < dx_end; dx++) {
             int cov = (grow[dx] * ia) >> 8;
             int pa = cov;
@@ -731,16 +733,17 @@ static void draw_particle_band(uint32_t *out_argb, int w, int cell_w, int cell_h
                 pb += (bgb * bga * inv) >> 16;
             }
             if (pa <= 0) continue;
-            uint32_t cur = dst[dx];
+            int px = ix + dx;
+            uint32_t cur = row[px];
             if (cur == 0) {
-                dst[dx] = ((uint32_t)pa << 24) | ((uint32_t)pr << 16) | ((uint32_t)pg << 8) | (uint32_t)pb;
+                row[px] = ((uint32_t)pa << 24) | ((uint32_t)pr << 16) | ((uint32_t)pg << 8) | (uint32_t)pb;
             } else {
                 int inv = 255 - pa;
                 int oa = clamp_u8(pa + ((((int)((cur >> 24) & 0xFF)) * inv) >> 8));
                 int or_ = clamp_u8(pr + ((((int)((cur >> 16) & 0xFF)) * inv) >> 8));
                 int og = clamp_u8(pg + ((((int)((cur >> 8) & 0xFF)) * inv) >> 8));
                 int ob = clamp_u8(pb + ((((int)(cur & 0xFF)) * inv) >> 8));
-                dst[dx] = ((uint32_t)oa << 24) | ((uint32_t)or_ << 16) | ((uint32_t)og << 8) | (uint32_t)ob;
+                row[px] = ((uint32_t)oa << 24) | ((uint32_t)or_ << 16) | ((uint32_t)og << 8) | (uint32_t)ob;
             }
         }
     }
