@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a bug in Niri ASCII Desktop
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check `KNOWN_ISSUES.md` first. If you attach a `niri-debug-report` file, **review it manually before posting** to ensure no private data remains.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution & Kernel
+      placeholder: "e.g. CachyOS / Arch Linux, kernel version"
+    validations:
+      required: true
+  - type: textarea
+    id: debug_report
+    attributes:
+      label: Debug report (optional)
+      description: Run `niri-debug-report` (or Theme Hub -> Autostart & System -> Collect Bug Report) and paste the reviewed output here.
+      render: text

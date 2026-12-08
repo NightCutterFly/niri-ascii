@@ -1,6 +1,10 @@
 __pycache__/
 *.pyc
+*.pyo
 *.so
 *.o
 *.abin
 *.log
+*.tmp
+*.bak
+config/ascii-lock/ascii-lock

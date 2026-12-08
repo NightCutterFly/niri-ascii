@@ -7,10 +7,27 @@ cd "$DIR"
 PROT=/usr/share/wayland-protocols
 gen() { # gen <xml> <name>
   local xml="$1" name="$2"
+  local hdr="$name-client.h"
+  local src="$name-protocol.c"
+
   if command -v wayland-scanner >/dev/null 2>&1 && [[ -f "$xml" ]]; then
-    wayland-scanner client-header "$xml" "$name-client.h" 2>/dev/null || true
-    wayland-scanner private-code  "$xml" "$name-protocol.c" 2>/dev/null || true
+    if wayland-scanner client-header "$xml" "$hdr" && wayland-scanner private-code "$xml" "$src"; then
+      return 0
+    fi
+    if [[ -f "$hdr" && -f "$src" ]]; then
+      echo "Warning: wayland-scanner failed for $name; using existing $hdr and $src" >&2
+      return 0
+    fi
+    echo "Error: wayland-scanner failed for $name and prebuilt $hdr/$src are missing" >&2
+    return 1
   fi
+
+  if [[ -f "$hdr" && -f "$src" ]]; then
+    return 0
+  fi
+
+  echo "Error: cannot generate $name protocol (missing wayland-scanner or $xml) and $hdr/$src not found" >&2
+  return 1
 }
 gen wlr-screencopy-unstable-v1.xml   wlr-screencopy
 gen wlr-layer-shell-unstable-v1.xml  wlr-layer-shell

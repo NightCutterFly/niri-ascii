@@ -21,8 +21,8 @@ trap 'rm -f "$RAW_TMP"' EXIT
 {
   echo "Niri ASCII Desktop — Debug Report"
   echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z')"
-  echo "IMPORTANT: Please review this file before posting publicly (issues/forums)."
-  echo "Note: URLs, IP addresses, hostname, username, UUIDs, and secrets are redacted."
+  echo "IMPORTANT: Best-effort redaction is applied, but full anonymization is NOT guaranteed."
+  echo "Please review this file manually before posting it to public issues or forums."
 
   section "SYSTEM & VERSIONS"
   uname -a 2>&1 || true
@@ -132,6 +132,19 @@ text = re.sub(
     text,
 )
 
+# 4b. Strip IPv6 addresses (except ::1 and ::)
+def _repl_ip6(m):
+    ip6 = m.group(0)
+    if ip6 in ("::1", "::"):
+        return ip6
+    return "<IP6_REDACTED>"
+
+text = re.sub(
+    r"(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}|(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}|(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}|(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:(?::[0-9a-fA-F]{1,4}){1,6}|:(?::[0-9a-fA-F]{1,4}){1,7})(?![0-9a-fA-F:])",
+    _repl_ip6,
+    text,
+)
+
 # 5. Strip JSON secrets ("password": "...", "token": "...", "secret": "...", "privateKey": "...")
 text = re.sub(
     r'("(?:password|passwd|pass|secret|token|api_?key|private_?key|public_?key|short_?id|pbk|sid)"\s*:\s*)"[^"]*"',
@@ -157,6 +170,8 @@ for u in sorted(user_names, key=len, reverse=True):
     text = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(u)}(?![A-Za-z0-9_-])", "<USER>", text)
 
 out_path.write_text(text, encoding="utf-8")
+os.chmod(out_path, 0o600)
 PY
 
+chmod 600 "$OUT" 2>/dev/null || true
 echo "$OUT"
