@@ -157,6 +157,16 @@ curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/upda
 
 ---
 
+## Copyright
+
+Copyright © 2026 NightCutterFly.
+
+Unless otherwise stated, original Niri ASCII code and configurations are licensed under GNU GPL-3.0-only.
+
+Third-party components retain their respective copyrights and licenses.
+
+---
+
 ## License
 
 This repository is distributed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for the full text.
