@@ -209,7 +209,7 @@ if command -v niri >/dev/null 2>&1; then
   val_out="$(niri validate 2>&1 || true)"
   if ! niri validate >/dev/null 2>&1; then
     [[ -f "$HOME/.config/niri/theme.kdl" ]] && cp -a "$HOME/.config/niri/theme.kdl" "$BAK_DIR/theme.kdl"
-    if echo "$val_out" | grep -qiE 'blur|background-effect'; then
+    if grep -qiE 'blur|background-effect' <<< "$val_out"; then
       mkdir -p "$BAK_DIR/niri-pre-compat"
       [[ -f "$HOME/.config/niri/config.kdl" ]] && cp -a "$HOME/.config/niri/config.kdl" "$BAK_DIR/niri-pre-compat/config.kdl"
       [[ -f "$HOME/.config/niri/theme.kdl" ]] && cp -a "$HOME/.config/niri/theme.kdl" "$BAK_DIR/niri-pre-compat/theme.kdl"
@@ -234,7 +234,16 @@ fi
 echo "==> [4/4] Reloading active Wayland session..."
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
-    _ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
+    _ns=""
+    _ns_mtime=0
+    for _cand in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock; do
+      [[ -S "$_cand" ]] || continue
+      _m="$(stat -c '%Y' "$_cand" 2>/dev/null || echo 0)"
+      if (( _m >= _ns_mtime )); then
+        _ns_mtime="$_m"
+        _ns="$_cand"
+      fi
+    done
     [[ -n "$_ns" ]] && export NIRI_SOCKET="$_ns"
   fi
   if command -v niri >/dev/null 2>&1 && [[ -n "${NIRI_SOCKET:-}" ]]; then
@@ -247,7 +256,8 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   # Restart Theme Hub daemon cleanly so updated UI appears immediately
   systemctl --user stop theme-hub-daemon.service 2>/dev/null || true
   for p in $(pgrep -x python3 2>/dev/null || true); do
-    if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q 'theme-hub/app.py'; then
+    _cmd="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)"
+    if [[ "$_cmd" == *"theme-hub/app.py"* ]]; then
       kill "$p" 2>/dev/null || true
     fi
   done

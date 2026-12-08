@@ -28,7 +28,6 @@ PACMAN_OPTIONAL=(
 
 PACMAN_PACKAGES=("${PACMAN_REQUIRED[@]}" "${PACMAN_OPTIONAL[@]}")
 
-AUR_REQUIRED=(eww)
 AUR_OPTIONAL=(mpvpaper)
 
 echo "==> [1/6] Checking official Arch Linux packages (pacman)..."
@@ -160,7 +159,8 @@ if [[ "${#MISSING_CMDS[@]}" -gt 0 ]]; then
 fi
 
 INPUT_GROUP_ADDED=0
-if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+_groups=" $(id -nG "$USER" 2>/dev/null || true) "
+if [[ "$_groups" != *" input "* ]]; then
   read -rp "Add $USER to 'input' group (for shake-to-find cursor & gamepad monitor)? [y/N] " inp_ans
   if [[ "${inp_ans:-N}" =~ ^[Yy]$ ]]; then
     if sudo usermod -aG input "$USER" 2>/dev/null; then
@@ -271,7 +271,7 @@ python3 "$HOME/.config/theme-hub/apply.py" || true
 if command -v niri >/dev/null 2>&1; then
   val_out="$(niri validate 2>&1 || true)"
   if ! niri validate >/dev/null 2>&1; then
-    if echo "$val_out" | grep -qiE 'blur|background-effect'; then
+    if grep -qiE 'blur|background-effect' <<< "$val_out"; then
       echo "Note: detected Niri without blur/background-effect support; enabling compatibility mode..."
       python3 - <<'PY'
 import re
@@ -300,7 +300,16 @@ fi
 echo "==> [6/6] Reloading active desktop session & setting up ASCII Greetd login..."
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
-    _ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
+    _ns=""
+    _ns_mtime=0
+    for _cand in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock; do
+      [[ -S "$_cand" ]] || continue
+      _m="$(stat -c '%Y' "$_cand" 2>/dev/null || echo 0)"
+      if (( _m >= _ns_mtime )); then
+        _ns_mtime="$_m"
+        _ns="$_cand"
+      fi
+    done
     [[ -n "$_ns" ]] && export NIRI_SOCKET="$_ns"
   fi
   if command -v niri >/dev/null 2>&1 && [[ -n "${NIRI_SOCKET:-}" ]]; then
@@ -360,7 +369,8 @@ if systemctl is-enabled greetd.service >/dev/null 2>&1; then
 else
   printf "  [INFO]    %-16s -> sudo ~/.config/ascii-lock/install-login.sh\n" "greetd login"
 fi
-if id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+_groups=" $(id -nG "$USER" 2>/dev/null || true) "
+if [[ "$_groups" == *" input "* ]]; then
   if [[ "$INPUT_GROUP_ADDED" -eq 1 ]]; then
     printf "  [NOTE]    %-16s added to 'input' group — reboot/re-login for cursor enlargement!\n" "cursor-shake"
   else

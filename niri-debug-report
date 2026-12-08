@@ -69,7 +69,16 @@ trap 'rm -f "$RAW_TMP"' EXIT
   journalctl -b -p err -n 25 --no-pager 2>&1 || true
 
   section "EWW LOGS (tail)"
-  latest_eww_log="$(ls -t "$HOME/.cache/eww/"*.log 2>/dev/null | head -n1 || true)"
+  latest_eww_log=""
+  _eww_mtime=0
+  for _cand in "$HOME/.cache/eww/"*.log; do
+    [[ -f "$_cand" ]] || continue
+    _m="$(stat -c '%Y' "$_cand" 2>/dev/null || echo 0)"
+    if (( _m >= _eww_mtime )); then
+      _eww_mtime="$_m"
+      latest_eww_log="$_cand"
+    fi
+  done
   if [[ -n "$latest_eww_log" && -r "$latest_eww_log" ]]; then
     tail -n 25 "$latest_eww_log" 2>&1 || true
   else

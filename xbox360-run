@@ -10,6 +10,7 @@ set -u
 BRIDGE="$HOME/.config/theme-hub/ds4-xbox360.py"
 BRIDGE_PID=""
 
+# shellcheck disable=SC2329  # invoked indirectly via trap
 cleanup() {
   if [[ -n "$BRIDGE_PID" ]]; then
     kill "$BRIDGE_PID" 2>/dev/null || true
