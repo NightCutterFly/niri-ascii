@@ -153,8 +153,6 @@ static struct App {
     Anim anim;
     const char *anim_override;
     int debug;
-    float test_unlock_s;
-    float test_end_s;
 
     /* wayland */
     struct wl_display *dpy;
@@ -1178,9 +1176,7 @@ static void do_frame(uint32_t time_ms) {
     float interval_ms = dt * 1000.0f;
     if (A.phase == PH_LIVE) {
         render_live(A.bufs[bi].px, dt);
-        if (A.test_unlock_s > 0 && A.anim_t >= A.test_unlock_s && A.mode == M_LOCK) A.pending_shatter = 1;
         if (A.mode == M_DEMO && A.anim_t >= 4.8f) A.pending_shatter = 1;
-        if (A.test_end_s > 0 && A.anim_t >= A.test_end_s) A.running = 0;
     } else {
         if (dt > 0.025f) dt = 0.025f;
         A.shat_t += dt;
@@ -1584,10 +1580,6 @@ int main(int argc, char **argv) {
     A.rep_delay = 400;
     A.rep_rate = 25;
     A.debug = getenv("ASCII_LOCK_DEBUG") != NULL;
-    const char *tu = getenv("ASCII_LOCK_TEST_UNLOCK");
-    if (tu) A.test_unlock_s = (float)atof(tu);
-    const char *te = getenv("ASCII_LOCK_TEST_END");
-    if (te) A.test_end_s = (float)atof(te);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--demo")) A.mode = M_DEMO;
         else if (!strcmp(argv[i], "--greeter")) A.mode = M_GREETER;
