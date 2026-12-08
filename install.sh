@@ -7,22 +7,30 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_DIR="$HOME/.config-backup-$(date '+%Y%m%d-%H%M%S')"
 
-PACMAN_PACKAGES=(
-  niri xwayland-satellite greetd
-  rofi swaync kitty btop
-  awww wlsunset hypridle hyprlock
-  brightnessctl playerctl pamixer wireplumber pipewire-pulse pavucontrol
-  wl-clipboard cliphist satty wf-recorder slurp grim
-  jq bc socat ffmpeg libnotify
+PACMAN_REQUIRED=(
+  niri xwayland-satellite
+  rofi swaync kitty
+  awww jq bc socat libnotify
   python python-gobject python-cairo python-pillow python-numpy gtk4 libadwaita pango
   gcc pkgconf wayland wayland-protocols libxkbcommon pam
-  shader-slang ttf-jetbrains-mono-nerd noto-fonts noto-fonts-cjk noto-fonts-emoji
+  ttf-jetbrains-mono-nerd
+)
+
+PACMAN_OPTIONAL=(
+  greetd btop
+  wlsunset hypridle hyprlock
+  brightnessctl playerctl pamixer wireplumber pipewire-pulse pavucontrol
+  wl-clipboard cliphist satty wf-recorder slurp grim
+  ffmpeg shader-slang noto-fonts noto-fonts-cjk noto-fonts-emoji
   polkit-gnome networkmanager bluez-utils
   pciutils power-profiles-daemon upower papirus-icon-theme
   xdg-desktop-portal-gtk xdg-desktop-portal-gnome
 )
 
+PACMAN_PACKAGES=("${PACMAN_REQUIRED[@]}" "${PACMAN_OPTIONAL[@]}")
+
 AUR_REQUIRED=(eww)
+AUR_OPTIONAL=(mpvpaper)
 
 echo "==> [1/6] Checking official Arch Linux packages (pacman)..."
 if command -v pacman >/dev/null 2>&1; then
@@ -85,6 +93,51 @@ if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
       INPUT_GROUP_ADDED=1
     fi
   fi
+fi
+
+echo "==> Preflight: verifying required dependencies before modifying ~/.config..."
+MISSING_CMDS=()
+MISSING_PKGS=()
+MISSING_AUR=()
+
+for cmd in niri eww rofi swaync kitty python3 jq gcc; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    MISSING_CMDS+=("$cmd")
+    if [[ "$cmd" == "eww" ]]; then
+      MISSING_AUR+=("eww")
+    elif [[ "$cmd" == "python3" ]]; then
+      MISSING_PKGS+=("python")
+    else
+      MISSING_PKGS+=("$cmd")
+    fi
+  fi
+done
+
+if command -v python3 >/dev/null 2>&1; then
+  if ! python3 -c "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1'); from gi.repository import Gtk, Adw" >/dev/null 2>&1; then
+    MISSING_CMDS+=("python3-gi(Gtk4/Adw1)")
+    MISSING_PKGS+=("python-gobject" "gtk4" "libadwaita")
+  fi
+fi
+
+if [[ "${#MISSING_CMDS[@]}" -gt 0 ]]; then
+  echo "" >&2
+  echo "ERROR: Required Niri ASCII dependencies are missing: ${MISSING_CMDS[*]}" >&2
+  echo "Installation aborted BEFORE backing up or modifying ~/.config." >&2
+  echo "" >&2
+  echo "Install the missing components and re-run ./install.sh:" >&2
+  if [[ "${#MISSING_PKGS[@]}" -gt 0 ]]; then
+    echo "  Official (pacman): sudo pacman -S --needed ${MISSING_PKGS[*]}" >&2
+  fi
+  if [[ "${#MISSING_AUR[@]}" -gt 0 ]]; then
+    if [[ -n "$AUR_HELPER" ]]; then
+      echo "  AUR ($AUR_HELPER): $AUR_HELPER -S --needed ${MISSING_AUR[*]}" >&2
+    else
+      echo "  AUR (install yay or paru first): yay -S --needed ${MISSING_AUR[*]}" >&2
+    fi
+  fi
+  echo "  Optional video wallpapers (not required): yay -S --needed ${AUR_OPTIONAL[*]}" >&2
+  exit 1
 fi
 
 echo "==> [3/6] Creating user directories, backing up configs to $BACKUP_DIR & installing dotfiles..."
