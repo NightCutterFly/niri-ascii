@@ -339,12 +339,7 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   setsid -f python3 "$HOME/.config/theme-hub/welcome.py" --autostart >/dev/null 2>&1 </dev/null
 fi
 
-read -rp "Replace system login screen (SDDM/GDM) with ASCII Greetd on next boot? [y/N] " g_ans
-if [[ "${g_ans:-N}" =~ ^[Yy]$ ]] && [[ -x "$HOME/.config/ascii-lock/install-login.sh" ]]; then
-  sudo "$HOME/.config/ascii-lock/install-login.sh" || echo "Warning: install-login.sh failed."
-else
-  echo "Skipped Greetd login screen (you can enable it later in Theme Hub -> Lock & Login)."
-fi
+echo "Note: Greetd login integration is experimental and disabled in Alpha (active-session ASCII Lock is enabled)."
 
 echo ""
 echo "================= Installation Summary ================="
@@ -369,9 +364,9 @@ else
   printf "  [MISSING] %-16s -> ~/.config/ascii-lock/build.sh\n" "ascii-lock"
 fi
 if systemctl is-enabled greetd.service >/dev/null 2>&1; then
-  printf "  [OK]      %-16s (active on next reboot)\n" "greetd login"
+  printf "  [INFO]    %-16s (existing greetd.service detected; untouched in Alpha)\n" "greetd login"
 else
-  printf "  [INFO]    %-16s -> sudo ~/.config/ascii-lock/install-login.sh\n" "greetd login"
+  printf "  [INFO]    %-16s (experimental; disabled in Alpha)\n" "greetd login"
 fi
 _groups=" $(id -nG "$USER" 2>/dev/null || true) "
 if [[ "$_groups" == *" input "* ]]; then
@@ -384,4 +379,4 @@ else
   printf "  [SKIP]    %-16s (not in 'input' group — optional: sudo usermod -aG input %s)\n" "cursor-shake" "$USER"
 fi
 echo "========================================================"
-echo "Done! Reboot (recommended for greetd + input group) and press Mod+Alt+T for Control Center."
+echo "Done! Reboot (recommended if added to 'input' group) and press Mod+Alt+T for Control Center."

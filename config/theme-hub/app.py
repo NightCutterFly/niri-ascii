@@ -2190,11 +2190,11 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _apply_greetd_status(self, greetd_active: bool) -> bool:
         self.greetd_row.set_subtitle(
-            "Активен · при входе в систему анимация рассыпается поверх рабочего стола Niri"
-            if greetd_active
-            else "Блокировка активна сразу · нажмите «Включить вход», чтобы заменить стартовый экран SDDM"
+            "Greetd integration is experimental and unavailable in Alpha"
+            + (" (existing greetd.service untouched)" if greetd_active else "")
         )
-        self._greetd_btn.set_label("Обновить вход" if greetd_active else "Включить вход…")
+        self._greetd_btn.set_label("Unavailable")
+        self._greetd_btn.set_sensitive(False)
         return False
 
     def _is_greetd_enabled(self) -> bool:
@@ -2428,19 +2428,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         return False
 
     def _on_install_greetd_clicked(self, _btn):
-        script = ASCII_LOCK_DIR / "install-login.sh"
-        subprocess.Popen(
-            [
-                "kitty", "--title", "Установка ASCII-экрана входа",
-                "bash", "-lc",
-                f"sudo '{script}'; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
+        self.show_toast("Greetd integration is experimental and unavailable in Alpha")
 
 
 class ThemeHubApp(Adw.Application):

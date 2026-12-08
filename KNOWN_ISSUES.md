@@ -1,6 +1,7 @@
 # Known Issues & Limitations
 
 - **Alpha Release Status (`0.1.0-alpha.1`):** Niri ASCII is currently in early Alpha. Configuration layouts, helper scripts, and installer behavior may change between releases.
+- **Greetd Login Integration Disabled in Alpha:** Replacing the system Display Manager with ASCII Greetd (`install-login.sh` and Theme Hub -> Lock & Login) is experimental and disabled in `0.1.0-alpha.1` until safe Display Manager state backup/restore is implemented. Active-session ASCII Lock (`lock.sh` / `Mod + L`) works normally.
 - **Arch Linux / CachyOS Target:** `install.sh` and the 1-click app installer in `welcome.py` rely on `pacman` (and `paru`/`yay` for AUR packages such as `eww` and optional `mpvpaper`). Other distributions require manual dependency installation.
 - **Installer Directory Replacement:** `install.sh` replaces managed directories under `~/.config/` (`niri`, `eww`, `rofi`, `kitty`, `swaync`, `hypr`, `ascii-lock`, `theme-hub`) after creating a full backup in `~/.config-backup-<timestamp>` and preserving personal Theme Hub JSON state files. Review existing customizations before running a fresh install; use `update.sh` for in-place updates.
 - **`blur` / `background-effect` in Niri:** Standard Niri releases without blur/background-effect support will fail validation on `blur { ... }` blocks. `install.sh` and `update.sh` automatically strip these blocks as a compatibility fallback when `niri validate` reports a blur error.

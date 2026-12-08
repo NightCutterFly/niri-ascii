@@ -209,14 +209,18 @@ ascii_lock_sources_hash() {
 
 echo "==> [2/4] Rebuilding native ASCII-Lock if needed..."
 ASCII_DIR="$HOME/.config/ascii-lock"
-ASCII_MARKER="$ASCII_DIR/.build-sources.sha256"
+ASCII_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/niri-ascii"
+ASCII_MARKER="$ASCII_STATE_DIR/ascii-lock-build.sha256"
 CUR_ASCII_HASH="$(ascii_lock_sources_hash "$ASCII_DIR")"
 BUILT_ASCII_HASH="$(cat "$ASCII_MARKER" 2>/dev/null || true)"
 if [[ -x "$ASCII_DIR/build.sh" ]] && command -v gcc >/dev/null 2>&1; then
   if [[ "$CUR_ASCII_HASH" != "$BUILT_ASCII_HASH" || ! -s "$ASCII_DIR/ascii-lock" || ! -x "$ASCII_DIR/ascii-lock" || ! -s "$ASCII_DIR/ascii_core.so" || ! -x "$ASCII_DIR/ascii_core.so" ]]; then
     if "$ASCII_DIR/build.sh"; then
       if [[ -s "$ASCII_DIR/ascii-lock" && -x "$ASCII_DIR/ascii-lock" && -s "$ASCII_DIR/ascii_core.so" && -x "$ASCII_DIR/ascii_core.so" ]]; then
-        printf '%s\n' "$CUR_ASCII_HASH" > "$ASCII_MARKER"
+        mkdir -p "$ASCII_STATE_DIR"
+        _tmp_marker="$(mktemp "$ASCII_STATE_DIR/.ascii-lock-build.XXXXXX")"
+        printf '%s\n' "$CUR_ASCII_HASH" > "$_tmp_marker"
+        mv -f "$_tmp_marker" "$ASCII_MARKER"
       else
         echo "Warning: ascii-lock binaries missing or not executable after build; marker not updated." >&2
       fi
