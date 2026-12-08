@@ -278,10 +278,14 @@ if systemctl is-enabled greetd.service >/dev/null 2>&1; then
 else
   printf "  [INFO]    %-16s -> sudo ~/.config/ascii-lock/install-login.sh\n" "greetd login"
 fi
-if [[ "$INPUT_GROUP_ADDED" -eq 1 ]]; then
-  printf "  [NOTE]    %-16s added to 'input' group — reboot/re-login for cursor enlargement!\n" "cursor-shake"
+if id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+  if [[ "$INPUT_GROUP_ADDED" -eq 1 ]]; then
+    printf "  [NOTE]    %-16s added to 'input' group — reboot/re-login for cursor enlargement!\n" "cursor-shake"
+  else
+    printf "  [OK]      %-16s (group 'input' active)\n" "cursor-shake"
+  fi
 else
-  printf "  [OK]      %-16s (group 'input' active)\n" "cursor-shake"
+  printf "  [SKIP]    %-16s (not in 'input' group — optional: sudo usermod -aG input %s)\n" "cursor-shake" "$USER"
 fi
 echo "========================================================"
 echo "Done! Reboot (recommended for greetd + input group) and press Mod+Alt+T for Control Center."

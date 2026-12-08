@@ -4,8 +4,8 @@ layout {
     border {
         on
         width 2
-        active-color "#6e47ed"
-        inactive-color "#e3dff024"
+        active-color "#8ad8ed"
+        inactive-color "#dfecf024"
         urgent-color "#ff7b7b"
     }
 }
@@ -81,7 +81,7 @@ animations {
 }
 
 overview {
-    backdrop-color "#15131c"
+    backdrop-color "#191b1c"
 }
 
 window-rule {

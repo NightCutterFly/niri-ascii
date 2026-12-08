@@ -1,11 +1,11 @@
 /* Сгенерировано Theme Hub — тема Rofi dmenu */
 * {
-    bg:        #15131cc2;
-    fg:        #e3dff0;
-    dim:       #e3dff08c;
-    sel:       #6e47ed38;
-    sel-fg:    #6e47ed;
-    line:      #e3dff024;
+    bg:        #191b1cc2;
+    fg:        #dfecf0;
+    dim:       #dfecf08c;
+    sel:       #8ad8ed38;
+    sel-fg:    #8ad8ed;
+    line:      #dfecf024;
     font:      "Noto Sans 14";
 }
 

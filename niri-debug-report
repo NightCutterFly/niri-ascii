@@ -10,26 +10,19 @@
 set -u
 
 OUT="${1:-$HOME/niri-debug-report-$(date '+%Y%m%d-%H%M%S').txt}"
-USER_NAME="${USER:-$(id -un 2>/dev/null || echo user)}"
-HOME_DIR="$HOME"
-
-sanitize() {
-  sed -E \
-    -e "s#$HOME_DIR#/home/<USER>#g" \
-    -e "s#/home/$USER_NAME#/home/<USER>#g" \
-    -e "s#(vless|vmess|trojan|ss)://[^[:space:]\"']+#\1://<REDACTED>#g" \
-    -e "s#[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}#<UUID>#g" \
-    -e "s#(token|password|passwd|secret|pbk|sid)=([^&[:space:]\"']+)#\1=<REDACTED>#gi"
-}
 
 section() {
   printf '\n==================== %s ====================\n' "$1"
 }
 
+RAW_TMP="$(mktemp /tmp/niri-dbg-raw.XXXXXX)"
+trap 'rm -f "$RAW_TMP"' EXIT
+
 {
   echo "Niri ASCII Desktop — Debug Report"
   echo "Generated: $(date '+%Y-%m-%d %H:%M:%S %Z')"
-  echo "Note: VPN/Xray configs, credentials, UUIDs and home username are stripped."
+  echo "IMPORTANT: Please review this file before posting publicly (issues/forums)."
+  echo "Note: URLs, IP addresses, hostname, username, UUIDs, and secrets are redacted."
 
   section "SYSTEM & VERSIONS"
   uname -a 2>&1 || true
@@ -82,6 +75,88 @@ section() {
   else
     echo "(no eww log file)"
   fi
-} | sanitize > "$OUT"
+} > "$RAW_TMP"
+
+python3 - "$RAW_TMP" "$OUT" <<'PY'
+import getpass
+import os
+from pathlib import Path
+import re
+import socket
+import sys
+
+raw_path = Path(sys.argv[1])
+out_path = Path(sys.argv[2])
+text = raw_path.read_text(encoding="utf-8", errors="replace")
+
+home_dir = str(Path.home())
+user_names = {x for x in (os.environ.get("USER", ""), os.environ.get("LOGNAME", ""), getpass.getuser()) if x and len(x) >= 2}
+host_names = set()
+for h in (socket.gethostname(), os.uname().nodename):
+    if h and len(h) >= 2:
+        host_names.add(h)
+        host_names.add(h.split(".")[0])
+try:
+    etc_h = Path("/etc/hostname").read_text(encoding="utf-8", errors="ignore").strip()
+    if etc_h and len(etc_h) >= 2:
+        host_names.add(etc_h)
+except OSError:
+    pass
+
+# 1. Replace home dir first
+text = text.replace(home_dir, "/home/<USER>")
+
+# 2. Strip all URLs (http/https/vless/vmess/trojan/ss/socks/ssh/ftp)
+text = re.sub(
+    r"\b(?:https?|vless|vmess|trojan|ss|socks5?|ssh|ftp)://[^\s\"'<>)\]]+",
+    "<URL_REDACTED>",
+    text,
+    flags=re.IGNORECASE,
+)
+
+# 3. Strip UUIDs
+text = re.sub(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
+    "<UUID>",
+    text,
+)
+
+# 4. Strip IPv4 addresses (except 127.0.0.1 and 0.0.0.0)
+def _repl_ip(m):
+    ip = m.group(0)
+    return ip if ip in ("127.0.0.1", "0.0.0.0") else "<IP_REDACTED>"
+
+text = re.sub(
+    r"(?<![0-9.])\b(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b(?![0-9.])",
+    _repl_ip,
+    text,
+)
+
+# 5. Strip JSON secrets ("password": "...", "token": "...", "secret": "...", "privateKey": "...")
+text = re.sub(
+    r'("(?:password|passwd|pass|secret|token|api_?key|private_?key|public_?key|short_?id|pbk|sid)"\s*:\s*)"[^"]*"',
+    r'\1"<REDACTED>"',
+    text,
+    flags=re.IGNORECASE,
+)
+
+# 6. Strip key=value secrets & Bearer tokens
+text = re.sub(
+    r"\b(token|password|passwd|secret|api_?key|private_?key|pbk|sid)=([^\s&\"']+)",
+    r"\1=<REDACTED>",
+    text,
+    flags=re.IGNORECASE,
+)
+text = re.sub(r"\bBearer\s+[A-Za-z0-9._\-]+", "Bearer <REDACTED>", text, flags=re.IGNORECASE)
+
+# 7. Strip hostname and username anywhere in logs/text
+for h in sorted(host_names, key=len, reverse=True):
+    text = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(h)}(?![A-Za-z0-9_-])", "<HOST>", text)
+
+for u in sorted(user_names, key=len, reverse=True):
+    text = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(u)}(?![A-Za-z0-9_-])", "<USER>", text)
+
+out_path.write_text(text, encoding="utf-8")
+PY
 
 echo "$OUT"

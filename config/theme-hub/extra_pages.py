@@ -1699,7 +1699,7 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
                 if rc == 0 and path_str:
                     if shutil.which("wl-copy"):
                         subprocess.Popen(["wl-copy", path_str], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    win.show_toast(f"Отчёт сохранён: {Path(path_str).name}")
+                    win.show_toast(f"Отчёт сохранён (проверьте перед отправкой): {Path(path_str).name}")
                 else:
                     win.show_toast(f"Ошибка отчёта: {(err or 'niri-debug-report не найден')[:70]}")
                 return False
