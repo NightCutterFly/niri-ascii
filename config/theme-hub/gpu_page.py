@@ -711,9 +711,9 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
         """Останавливает mpvpaper, переводит swaync и GUI-приложения на встройку, чтобы отпустить dGPU."""
         def _w():
             sp.run_cmd(["pkill", "-x", "mpvpaper"], timeout=2.0)
-            extras = CFG / "niri" / "start-extras.sh"
-            if extras.is_file():
-                sp.run_cmd(["bash", str(extras)], timeout=5.0)
+            swaync_ctl = CFG / "niri" / "swaync-ctl.sh"
+            if swaync_ctl.is_file():
+                sp.run_cmd(["bash", str(swaync_ctl), "restart"], timeout=5.0)
             elif shutil.which("systemctl"):
                 sp.run_cmd(["systemctl", "--user", "restart", "swaync.service"], timeout=4.0)
             wp_ctl = CFG / "theme-hub" / "wallpaper-ctl.sh"

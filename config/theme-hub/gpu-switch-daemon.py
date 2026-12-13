@@ -372,11 +372,13 @@ def _desktop_exec_argv(desktop_id: str, fallback: list[str]) -> list[str]:
 
 
 def free_bg_holders(to_igpu: bool = True) -> None:
-    """Переводит mpvpaper и swaync на встройку (или синхронизирует обои с питанием)."""
+    """Переводит mpvpaper и swaync на встройку (единый swaync-ctl.sh + systemd --user)."""
     if to_igpu:
         subprocess.run(["pkill", "-x", "mpvpaper"], capture_output=True, timeout=2)
-        # Перезапускаем swaync через systemd user unit (уже привязан к встройке в override.conf)
-        if shutil.which("systemctl"):
+        swaync_ctl = CFG / "niri" / "swaync-ctl.sh"
+        if swaync_ctl.is_file():
+            subprocess.run(["bash", str(swaync_ctl), "restart"], capture_output=True, timeout=5)
+        elif shutil.which("systemctl"):
             subprocess.run(["systemctl", "--user", "restart", "swaync.service"], capture_output=True, timeout=4)
     if WP_CTL.is_file():
         subprocess.run([str(WP_CTL), "power-sync"], capture_output=True, timeout=5)

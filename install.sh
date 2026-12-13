@@ -342,9 +342,8 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if command -v eww >/dev/null 2>&1; then
     "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
   fi
-  if command -v swaync >/dev/null 2>&1; then
-    pkill -x swaync 2>/dev/null || true
-    setsid -f swaync >/dev/null 2>&1 </dev/null
+  if [[ -x "$HOME/.config/niri/swaync-ctl.sh" ]]; then
+    "$HOME/.config/niri/swaync-ctl.sh" restart >/dev/null 2>&1 || true
   fi
   pkill -USR1 kitty 2>/dev/null || true
   pkill -f "[n]iri/cursor-shake.py" 2>/dev/null || true
