@@ -455,7 +455,7 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
     )
     holders_row.set_use_markup(False)
     free_btn = Gtk.Button(label="Освободить", valign=Gtk.Align.CENTER)
-    free_btn.set_tooltip_text("Перезапускает mpvpaper и swaync на встройке, чтобы отпустить dGPU")
+    free_btn.set_tooltip_text("Переводит приложения и фоновые процессы (swaync, mpvpaper, Telegram, Nautilus и др.) на встройку")
     holders_row.add_suffix(free_btn)
     stat_group.add(holders_row)
 
@@ -702,21 +702,25 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
         return True
 
     def _free_holders_then(callback=None):
-        """Останавливает mpvpaper и перезапускает swaync на встройке, чтобы отпустить dGPU."""
+        """Останавливает mpvpaper, переводит swaync и GUI-приложения на встройку, чтобы отпустить dGPU."""
         def _w():
             sp.run_cmd(["pkill", "-x", "mpvpaper"], timeout=2.0)
-            # Перезапускаем swaync через systemd user (уже привязан к встройке в override.conf)
-            if shutil.which("systemctl"):
+            extras = CFG / "niri" / "start-extras.sh"
+            if extras.is_file():
+                sp.run_cmd(["bash", str(extras)], timeout=5.0)
+            elif shutil.which("systemctl"):
                 sp.run_cmd(["systemctl", "--user", "restart", "swaync.service"], timeout=4.0)
-            else:
-                sp.run_cmd(["pkill", "-x", "swaync"], timeout=2.0)
-                sp.spawn_bg(["bash", "-c", "DRI_PRIME=0 GSK_RENDERER=gl __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json exec swaync"])
-            # Переводим живые обои в статичный кадр на awww (если видео)
             wp_ctl = CFG / "theme-hub" / "wallpaper-ctl.sh"
             if wp_ctl.is_file():
                 sp.run_cmd([str(wp_ctl), "power-sync"], timeout=4.0)
+            mig_msg = ""
+            if SWITCH_DAEMON.is_file():
+                rc, out, _ = sp.run_cmd(["python3", str(SWITCH_DAEMON), "migrate-igpu"], timeout=25.0)
+                if rc == 0 and out.strip():
+                    mig_msg = out.strip().splitlines()[-1]
+            toast = mig_msg or "Процессы переведены на встройку (iGPU)"
             GLib.idle_add(lambda: (
-                win.show_toast("Фоновые процессы (mpvpaper/swaync) переведены на встройку"),
+                win.show_toast(toast),
                 _refresh_telemetry(),
                 callback() if callback else None,
                 False,

@@ -9,7 +9,14 @@
 # ==============================================================================
 set -u
 
-OUT="${1:-$HOME/niri-debug-report-$(date '+%Y%m%d-%H%M%S').txt}"
+REPORT_DIR="$HOME/niri-debug-reports"
+if [[ -n "${1:-}" ]]; then
+  OUT="$1"
+  mkdir -p "$(dirname "$OUT")"
+else
+  mkdir -p "$REPORT_DIR"
+  OUT="$REPORT_DIR/niri-debug-report-$(date '+%Y%m%d-%H%M%S').txt"
+fi
 
 section() {
   printf '\n==================== %s ====================\n' "$1"

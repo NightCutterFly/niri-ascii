@@ -32,6 +32,10 @@ CFG = HOME / ".config"
 LOCAL_UPDATER = CFG / "theme-hub" / "xray-sub-update.py"
 SYS_UPDATER = Path("/usr/local/bin/xray-sub-update.py")
 FIX_SCRIPT = CFG / "theme-hub" / "install-vpn-helper.sh"
+VPN_RUN = HOME / ".local" / "bin" / "vpn-run"
+VPN_STATE_PATH = CFG / "theme-hub" / "vpn-state.json"
+USER_APPS_DIR = HOME / ".local" / "share" / "applications"
+SYS_APPS_DIR = Path("/usr/share/applications")
 
 SYNC_MODES = [
     ("adapt", "Умная подстройка (обновлять при смене параметров VPS, резерв только на живой узел)"),
@@ -146,6 +150,118 @@ def _set_gnome_proxy_enabled(enable: bool, http_port: int, socks_port: int) -> b
     return True
 
 
+def _load_vpn_state() -> dict:
+    try:
+        if VPN_STATE_PATH.is_file():
+            d = json.loads(VPN_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+    except Exception:
+        pass
+    return {"proxied_apps": []}
+
+
+def _save_vpn_state(st: dict) -> None:
+    try:
+        VPN_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        VPN_STATE_PATH.write_text(json.dumps(st, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _list_desktop_apps() -> list[tuple[str, str, Path]]:
+    """Возвращает [(desktop_id, display_name, path)] установленных GUI-приложений."""
+    seen: dict[str, tuple[str, Path]] = {}
+    for base in (SYS_APPS_DIR, USER_APPS_DIR):
+        if not base.is_dir():
+            continue
+        for p in sorted(base.glob("*.desktop")):
+            try:
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            in_entry = False
+            name = ""
+            nodisplay = False
+            has_exec = False
+            for raw in txt.splitlines():
+                line = raw.strip()
+                if line.startswith("["):
+                    in_entry = (line == "[Desktop Entry]")
+                    continue
+                if not in_entry:
+                    continue
+                if line.startswith("NoDisplay=true") or line.startswith("Hidden=true"):
+                    nodisplay = True
+                elif line.startswith("Name=") and not name:
+                    name = line.split("=", 1)[1].strip()
+                elif line.startswith("Exec="):
+                    has_exec = True
+            if nodisplay or not has_exec or not name:
+                continue
+            seen[p.name] = (name, p)
+    items = [(did, nm, path) for did, (nm, path) in seen.items()]
+    items.sort(key=lambda x: x[1].lower())
+    return items
+
+
+def _desktop_has_vpn_run(desktop_id: str) -> bool:
+    up = USER_APPS_DIR / desktop_id
+    if not up.is_file():
+        return False
+    try:
+        for line in up.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("Exec=") and "vpn-run" in line:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def _set_app_vpn_proxy(desktop_id: str, enable: bool) -> bool:
+    """Оборачивает или очищает Exec= в ~/.local/share/applications/<desktop_id> через vpn-run."""
+    src = USER_APPS_DIR / desktop_id if (USER_APPS_DIR / desktop_id).is_file() else (SYS_APPS_DIR / desktop_id)
+    if not src.is_file():
+        return False
+    try:
+        lines = src.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return False
+
+    vpn_prefix = f"{VPN_RUN} -- "
+    new_lines: list[str] = []
+    for line in lines:
+        if line.startswith("Exec="):
+            val = line[5:].strip()
+            # Сначала снимаем старую обёртку vpn-run, если есть
+            for pref in (vpn_prefix, f"{VPN_RUN} ", "vpn-run -- ", "vpn-run "):
+                if val.startswith(pref):
+                    val = val[len(pref):].strip()
+                    break
+            if enable:
+                val = f"{vpn_prefix}{val}"
+            new_lines.append(f"Exec={val}")
+        else:
+            new_lines.append(line)
+
+    dst = USER_APPS_DIR / desktop_id
+    USER_APPS_DIR.mkdir(parents=True, exist_ok=True)
+    new_txt = "\n".join(new_lines) + "\n"
+    if not enable and (SYS_APPS_DIR / desktop_id).is_file():
+        try:
+            sys_txt = (SYS_APPS_DIR / desktop_id).read_text(encoding="utf-8", errors="ignore")
+            if new_txt.strip() == sys_txt.strip():
+                dst.unlink(missing_ok=True)
+                return True
+        except OSError:
+            pass
+    try:
+        dst.write_text(new_txt, encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
 def build_vpn_page(win) -> Adw.PreferencesPage:
     page = Adw.PreferencesPage(title="VPN / VPS (Xray)", icon_name="network-vpn-symbolic")
     updating_ui = [False]
@@ -224,6 +340,62 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
     copy_env_btn = Gtk.Button(label="Копировать env", valign=Gtk.Align.CENTER)
     ports_row.add_suffix(copy_env_btn)
     proxy_group.add(ports_row)
+
+    # 2b. Выборочное проксирование приложений (per-app VPN)
+    apps_group = Adw.PreferencesGroup(
+        title="Проксируемые приложения (выборочный VPN)",
+        description="Включает запуск выбранных приложений через vpn-run (Xray), даже если системный прокси выключен",
+    )
+    page.add(apps_group)
+
+    app_search = Gtk.SearchEntry(placeholder_text="Поиск приложения (Firefox, Discord, Telegram…)")
+    app_search.set_margin_bottom(6)
+    apps_group.add(app_search)
+
+    app_rows: list[Gtk.Widget] = []
+    all_apps = _list_desktop_apps()
+    vpn_state = _load_vpn_state()
+
+    def _render_vpn_apps(*_):
+        for w in app_rows:
+            apps_group.remove(w)
+        app_rows.clear()
+        q = app_search.get_text().strip().lower()
+        # Показываем включённые первыми, затем остальные (до 12 без поиска, до 25 с поиском)
+        matched = [
+            (did, nm, _desktop_has_vpn_run(did))
+            for did, nm, _ in all_apps
+            if not q or q in nm.lower() or q in did.lower()
+        ]
+        matched.sort(key=lambda x: (0 if x[2] else 1, x[1].lower()))
+        limit = 25 if q else 12
+        for did, nm, active in matched[:limit]:
+            row = Adw.SwitchRow(title=nm, subtitle=did)
+            row.set_use_markup(False)
+            row.set_active(active)
+
+            def _on_app_toggle(r, _pspec, _did=did, _nm=nm):
+                en = bool(r.get_active())
+                if _set_app_vpn_proxy(_did, en):
+                    cur = set(vpn_state.get("proxied_apps") or [])
+                    if en:
+                        cur.add(_did)
+                    else:
+                        cur.discard(_did)
+                    vpn_state["proxied_apps"] = sorted(cur)
+                    _save_vpn_state(vpn_state)
+                    win.show_toast(
+                        f"{_nm}: {'будет запускаться через VPN' if en else 'возвращён обычный запуск'}"
+                    )
+                else:
+                    win.show_toast(f"Не удалось обновить ярлык {_did}")
+
+            row.connect("notify::active", _on_app_toggle)
+            apps_group.add(row)
+            app_rows.append(row)
+
+    app_search.connect("search-changed", _render_vpn_apps)
+    _render_vpn_apps()
 
     # 3. Свой VPS (vless://) и обход блокировок
     vps_group = Adw.PreferencesGroup(

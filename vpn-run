@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Запускает выбранное приложение через локальный Xray VPN-прокси (HTTP/SOCKS5).
+# Использование:
+#   vpn-run [--] <команда> [аргументы...]
+set -u
+
+[[ "${1:-}" == "--" ]] && shift
+[[ $# -gt 0 ]] || exit 1
+
+HTTP_PORT="10809"
+SOCKS_PORT="10808"
+
+if [[ -r /etc/xray/config.json ]] && command -v python3 >/dev/null 2>&1; then
+  read -r _hp _sp < <(python3 -c '
+import json
+hp, sp = 10809, 10808
+try:
+    cfg = json.load(open("/etc/xray/config.json", encoding="utf-8"))
+    for ib in cfg.get("inbounds", []):
+        p = str(ib.get("protocol", "")).lower()
+        port = int(ib.get("port") or 0)
+        if p == "http" and port: hp = port
+        elif p == "socks" and port: sp = port
+except Exception:
+    pass
+print(hp, sp)
+' 2>/dev/null || echo "10809 10808")
+  [[ "${_hp:-}" =~ ^[0-9]+$ ]] && HTTP_PORT="$_hp"
+  [[ "${_sp:-}" =~ ^[0-9]+$ ]] && SOCKS_PORT="$_sp"
+fi
+
+HTTP_URL="http://127.0.0.1:${HTTP_PORT}"
+SOCKS_URL="socks5h://127.0.0.1:${SOCKS_PORT}"
+NO_P="localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8"
+
+export HTTP_PROXY="$HTTP_URL" HTTPS_PROXY="$HTTP_URL" ALL_PROXY="$SOCKS_URL"
+export http_proxy="$HTTP_URL" https_proxy="$HTTP_URL" all_proxy="$SOCKS_URL"
+export NO_PROXY="$NO_P" no_proxy="$NO_P"
+
+# Определяем целевой бинарник (учитывая возможную обёртку gpu-run)
+_target=""
+for _a in "$@"; do
+  case "$_a" in
+    env|*=*|*gpu-run|--mode|--strict|auto|igpu|dgpu|--) continue ;;
+    *) _target="${_a##*/}"; break ;;
+  esac
+done
+
+case "${_target,,}" in
+  chromium|google-chrome*|brave*|vivaldi*|opera*|microsoft-edge*|discord*|vesktop*|electron*|code|antigravity)
+    exec "$@" "--proxy-server=${HTTP_URL}"
+    ;;
+  *)
+    exec "$@"
+    ;;
+esac
