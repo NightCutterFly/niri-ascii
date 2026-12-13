@@ -30,8 +30,8 @@ git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.g
 `install.sh` runs a dependency preflight check **before** touching `~/.config`, backs up existing managed configs to `~/.config-backup-<timestamp>-<pid>`, and preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`).
 
 ## Updating & Recovery
-- **Upgrade to a new tag:** `git fetch --tags && git checkout --detach <new-tag> && ./update.sh --no-pull`
-- **Roll back to a previous tag:** `git checkout --detach <previous-tag> && ./update.sh --no-pull`
+- **Upgrade to a new tag:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull`
+- **Roll back to a previous tag:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull`
 - **Manual config restore:** `cp -a ~/.config-backup-<timestamp>-<pid>/. ~/.config/`
 - *Note:* Rolling back restores dotfiles/configs/scripts only; it does **not** downgrade system packages or GPU drivers.
 

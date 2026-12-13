@@ -96,13 +96,13 @@ Update scripts, Theme Hub, Eww bar, layouts, and fixes **without reinstalling pa
 ### Upgrade to a new release tag
 
 ```bash
-cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach <new-tag> && ./update.sh --no-pull
+TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull
 ```
 
 ### Roll back to a previous release tag
 
 ```bash
-cd ~/niri-ascii-dotfiles && git checkout --detach <previous-tag> && ./update.sh --no-pull
+TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull
 ```
 
 > **Note:** Rolling back restores Niri ASCII dotfiles, scripts, and configs only. It does **not** downgrade or remove system packages (`pacman`/AUR) or GPU/system drivers.
