@@ -23,17 +23,33 @@ if [[ -x "$HOME/.config/niri/sticky-windows.py" ]]; then
     || setsid -f python3 "$HOME/.config/niri/sticky-windows.py" daemon </dev/null >/dev/null 2>&1
 fi
 
-# На гибридной графике (iGPU + NVIDIA) гарантируем, что SwayNC работает на iGPU и не держит dGPU
-if [[ -x "$HOME/.local/bin/gpu-run" ]] && command -v swaync >/dev/null 2>&1; then
+# На гибридной графике (iGPU + NVIDIA) закрепляем systemd-юнит swaync.service на iGPU через drop-in,
+# чтобы SwayNC никогда не держал dGPU и не конфликтовал с systemd --user.
+if command -v swaync >/dev/null 2>&1; then
   _has_nv=0
   for _v in /sys/bus/pci/devices/*/vendor; do
     [[ -r "$_v" && "$(<"$_v")" == "0x10de" ]] && { _has_nv=1; break; }
   done
   if (( _has_nv == 1 )); then
-    _spid="$(pgrep -x swaync 2>/dev/null | head -n1 || true)"
-    if [[ -z "$_spid" ]] || ! tr '\0' '\n' < "/proc/$_spid/environ" 2>/dev/null | grep -q '^__EGL_VENDOR_LIBRARY_FILENAMES='; then
-      pkill -x swaync 2>/dev/null || true
-      setsid -f "$HOME/.local/bin/gpu-run" --mode igpu swaync </dev/null >/dev/null 2>&1
+    _mesa_egl=""
+    for _p in /usr/share/glvnd/egl_vendor.d/*mesa*.json; do
+      [[ -f "$_p" ]] && { _mesa_egl="$_p"; break; }
+    done
+    _dropin_dir="$HOME/.config/systemd/user/swaync.service.d"
+    _dropin="$_dropin_dir/10-igpu.conf"
+    mkdir -p "$_dropin_dir"
+    _want_cfg="[Service]
+Environment=GSK_RENDERER=gl
+Environment=VK_DRIVER_FILES=/dev/null
+Environment=VK_ICD_FILENAMES=/dev/null"
+    [[ -n "$_mesa_egl" ]] && _want_cfg="${_want_cfg}
+Environment=__EGL_VENDOR_LIBRARY_FILENAMES=${_mesa_egl}"
+    if [[ ! -f "$_dropin" ]] || [[ "$(cat "$_dropin" 2>/dev/null || true)" != "$_want_cfg" ]]; then
+      printf '%s\n' "$_want_cfg" > "$_dropin"
+      if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+        systemctl --user restart swaync.service >/dev/null 2>&1 || true
+      fi
     fi
   fi
 fi
