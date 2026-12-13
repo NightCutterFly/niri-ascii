@@ -28,6 +28,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 import i18n
 import gpu_detect
 import gpu_handles
+import gpu_power_fsm
 import system_pages as sp
 
 HOME = Path.home()
@@ -157,6 +158,10 @@ def _read_gpu_telemetry() -> dict:
         "holders_status": "free",
         "holders_unreadable": 0,
         "holders_errors": [],
+        "fsm_state": "Available",
+        "runtime_status": "",
+        "asus_dgpu_disable": None,
+        "asusctl_available": False,
     }
     # Проверяем наличие NVIDIA на шине PCI и модуля ядра
     for d in glob.glob("/sys/bus/pci/devices/*"):
@@ -211,6 +216,12 @@ def _read_gpu_telemetry() -> dict:
     info["holders_status"] = hres.status
     info["holders_unreadable"] = hres.unreadable_pids
     info["holders_errors"] = hres.errors
+
+    fsm_snap = gpu_power_fsm.inspect_dgpu_state(use_fuser=False)
+    info["fsm_state"] = fsm_snap.state.value
+    info["runtime_status"] = fsm_snap.runtime_status
+    info["asus_dgpu_disable"] = fsm_snap.asus_dgpu_disable
+    info["asusctl_available"] = fsm_snap.asusctl_available
 
     return info
 
@@ -685,13 +696,21 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
                     tmp_s = f"{t['temp']:.0f}°C" if t["temp"] is not None else "?"
                     ut_s = f"{t['util']:.0f}%" if t["util"] is not None else "?"
                     vr_s = f"{t['vram_used']:.0f}/{t['vram_total']:.0f} МБ" if t["vram_used"] is not None else "?"
-                    gpu_row.set_title(i18n.tr(f"{t['name']}  [АКТИВНА]"))
+                    gpu_row.set_title(i18n.tr(f"{t['name']}  [{t['fsm_state']}]"))
                     gpu_row.set_subtitle(i18n.tr(f"Мощность: {draw_s} / {lim_s} · {tmp_s} · {t['pstate']} · Загрузка: {ut_s} · VRAM: {vr_s}"))
                     tdp_spin.set_sensitive(True)
                     apply_tdp_btn.set_sensitive(True)
                 else:
-                    gpu_row.set_title(i18n.tr("Дискретная видеокарта выгружена (0 Вт)"))
-                    gpu_row.set_subtitle(i18n.tr("Снята с шины PCI · система работает полностью на встройке"))
+                    st_lbl = t.get("fsm_state") or "PCI Device Removed"
+                    if st_lbl == "ACPI Disabled":
+                        gpu_row.set_title(i18n.tr("Дискретная видеокарта отключена через ASUS ACPI (требует ребута)"))
+                        gpu_row.set_subtitle(i18n.tr("Режим dgpu_disable=1 · для включения используйте asusctl и перезагрузитесь"))
+                    elif st_lbl == "Driver Detached":
+                        gpu_row.set_title(i18n.tr("Драйвер NVIDIA выгружен (карта на шине PCI)"))
+                        gpu_row.set_subtitle(i18n.tr("Состояние: Driver Detached"))
+                    else:
+                        gpu_row.set_title(i18n.tr(f"Дискретная видеокарта выгружена ({st_lbl})"))
+                        gpu_row.set_subtitle(i18n.tr("Снята с шины PCI · система работает полностью на встройке"))
                     tdp_spin.set_sensitive(False)
                     apply_tdp_btn.set_sensitive(False)
                 if t["holders"]:
