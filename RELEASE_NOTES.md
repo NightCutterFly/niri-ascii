@@ -25,10 +25,7 @@
 
 ## Installation
 ```bash
-git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles
-cd ~/niri-ascii-dotfiles
-chmod +x install.sh
-./install.sh
+git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
 ```
 `install.sh` runs a dependency preflight check **before** touching `~/.config`, backs up existing managed configs to `~/.config-backup-<timestamp>-<pid>`, and preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`).
 

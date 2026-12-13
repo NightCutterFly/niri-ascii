@@ -75,10 +75,7 @@ Opens automatically on first login (can be toggled off or reopened anytime via `
 > **Recommended base:** [CachyOS](https://cachyos.org/) or Arch Linux with `pacman` and an AUR helper (`paru` or `yay`).
 
 ```bash
-git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles
-cd ~/niri-ascii-dotfiles
-chmod +x install.sh
-./install.sh
+git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
 ```
 
 What `install.sh` does:
@@ -99,18 +96,13 @@ Update scripts, Theme Hub, Eww bar, layouts, and fixes **without reinstalling pa
 ### Upgrade to a new release tag
 
 ```bash
-cd ~/niri-ascii-dotfiles
-git fetch --tags
-git checkout --detach <new-tag>
-./update.sh --no-pull
+cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach <new-tag> && ./update.sh --no-pull
 ```
 
 ### Roll back to a previous release tag
 
 ```bash
-cd ~/niri-ascii-dotfiles
-git checkout --detach <previous-tag>
-./update.sh --no-pull
+cd ~/niri-ascii-dotfiles && git checkout --detach <previous-tag> && ./update.sh --no-pull
 ```
 
 > **Note:** Rolling back restores Niri ASCII dotfiles, scripts, and configs only. It does **not** downgrade or remove system packages (`pacman`/AUR) or GPU/system drivers.
