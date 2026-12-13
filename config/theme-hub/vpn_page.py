@@ -92,27 +92,53 @@ def _get_gnome_proxy_enabled() -> bool:
 
 
 def _set_gnome_proxy_enabled(enable: bool, http_port: int, socks_port: int) -> bool:
-    if not shutil.which("gsettings"):
-        return False
-    if enable:
-        cmds = [
-            ["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"],
-            ["gsettings", "set", "org.gnome.system.proxy", "use-same-proxy", "false"],
-            ["gsettings", "set", "org.gnome.system.proxy.http", "host", "127.0.0.1"],
-            ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(http_port)],
-            ["gsettings", "set", "org.gnome.system.proxy.https", "host", "127.0.0.1"],
-            ["gsettings", "set", "org.gnome.system.proxy.https", "port", str(http_port)],
-            ["gsettings", "set", "org.gnome.system.proxy.socks", "host", "127.0.0.1"],
-            ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(socks_port)],
-            [
-                "gsettings", "set", "org.gnome.system.proxy", "ignore-hosts",
-                "['localhost', '127.0.0.0/8', '::1', '192.168.0.0/16', '10.0.0.0/8']",
-            ],
-        ]
-    else:
-        cmds = [["gsettings", "set", "org.gnome.system.proxy", "mode", "none"]]
-    for c in cmds:
-        sp.run_cmd(c, timeout=2.0)
+    if shutil.which("gsettings"):
+        if enable:
+            cmds = [
+                ["gsettings", "set", "org.gnome.system.proxy", "mode", "manual"],
+                ["gsettings", "set", "org.gnome.system.proxy", "use-same-proxy", "false"],
+                ["gsettings", "set", "org.gnome.system.proxy.http", "host", "127.0.0.1"],
+                ["gsettings", "set", "org.gnome.system.proxy.http", "port", str(http_port)],
+                ["gsettings", "set", "org.gnome.system.proxy.https", "host", "127.0.0.1"],
+                ["gsettings", "set", "org.gnome.system.proxy.https", "port", str(http_port)],
+                ["gsettings", "set", "org.gnome.system.proxy.socks", "host", "127.0.0.1"],
+                ["gsettings", "set", "org.gnome.system.proxy.socks", "port", str(socks_port)],
+                [
+                    "gsettings", "set", "org.gnome.system.proxy", "ignore-hosts",
+                    "['localhost', '127.0.0.0/8', '::1', '192.168.0.0/16', '10.0.0.0/8']",
+                ],
+            ]
+        else:
+            cmds = [["gsettings", "set", "org.gnome.system.proxy", "mode", "none"]]
+        for c in cmds:
+            sp.run_cmd(c, timeout=2.0)
+
+    # Дублируем прокси в user systemd environment, чтобы новые окна в Niri (Chromium/Electron/CLI)
+    # подхватывали прокси даже без GNOME Shell.
+    if shutil.which("systemctl"):
+        if enable:
+            http_url = f"http://127.0.0.1:{http_port}"
+            socks_url = f"socks5h://127.0.0.1:{socks_port}"
+            no_proxy = "localhost,127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8"
+            sp.run_cmd(
+                [
+                    "systemctl", "--user", "set-environment",
+                    f"HTTP_PROXY={http_url}", f"HTTPS_PROXY={http_url}", f"ALL_PROXY={socks_url}",
+                    f"http_proxy={http_url}", f"https_proxy={http_url}", f"all_proxy={socks_url}",
+                    f"NO_PROXY={no_proxy}", f"no_proxy={no_proxy}",
+                ],
+                timeout=2.0,
+            )
+        else:
+            sp.run_cmd(
+                [
+                    "systemctl", "--user", "unset-environment",
+                    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                    "http_proxy", "https_proxy", "all_proxy",
+                    "NO_PROXY", "no_proxy",
+                ],
+                timeout=2.0,
+            )
     return True
 
 

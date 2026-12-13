@@ -5,7 +5,24 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BACKUP_DIR="$HOME/.config-backup-$(date '+%Y%m%d-%H%M%S')"
+BACKUP_DIR="$HOME/.config-backup-$(date '+%Y%m%d-%H%M%S')-$$"
+KEEP_TMP=""
+BACKUP_CREATED=0
+
+# shellcheck disable=SC2329  # invoked indirectly via trap
+cleanup_install() {
+  local rc=$?
+  if [[ -n "${KEEP_TMP:-}" && -d "$KEEP_TMP" ]]; then
+    rm -rf "$KEEP_TMP"
+  fi
+  if [[ "$rc" -ne 0 && "$BACKUP_CREATED" -eq 1 && -d "$BACKUP_DIR" ]]; then
+    echo "" >&2
+    echo "ERROR: Installation interrupted or failed (exit code $rc)." >&2
+    echo "Your previous ~/.config directories were backed up to: $BACKUP_DIR" >&2
+    echo "To restore them manually, run: cp -a \"$BACKUP_DIR\"/. \"$HOME/.config/\"" >&2
+  fi
+}
+trap cleanup_install EXIT
 
 PACMAN_REQUIRED=(
   niri xwayland-satellite
@@ -181,12 +198,13 @@ mkdir -p \
   "$HOME/Pictures/Screenshots" \
   "$HOME/Videos/ASCII" \
   "$HOME/Videos/Screencasts"
+BACKUP_CREATED=1
 
 # Если у пользователя русские XDG-папки (~/Изображения, ~/Видео), создадим подпапки и там
 [[ -d "$HOME/Изображения" ]] && mkdir -p "$HOME/Изображения/Screenshots"
 [[ -d "$HOME/Видео" ]] && mkdir -p "$HOME/Видео/ASCII" "$HOME/Видео/Screencasts"
 for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
-  if [[ -d "$HOME/.config/$d" ]]; then
+  if [[ -e "$HOME/.config/$d" || -L "$HOME/.config/$d" ]]; then
     cp -a "$HOME/.config/$d" "$BACKUP_DIR/"
   fi
 done
@@ -210,6 +228,7 @@ for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
     if [[ -n "$KEEP_TMP" ]]; then
       cp -a "$KEEP_TMP"/. "$HOME/.config/theme-hub/" 2>/dev/null || true
       rm -rf "$KEEP_TMP"
+      KEEP_TMP=""
     fi
   fi
 done
@@ -226,6 +245,7 @@ chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
          "$HOME/.config/theme-hub/welcome.py" "$HOME/.config/theme-hub/gpu_detect.py" \
          "$HOME/.config/theme-hub/display-failsafe.py" "$HOME/.config/theme-hub/ps-button-steam.py" \
          "$HOME/.config/theme-hub/gpu-policy-helper.sh" \
+         "$HOME/.config/theme-hub/gpu-power-state.sh" \
          "$HOME/.config/theme-hub/launch.sh" "$HOME/.config/theme-hub/wallpaper-ctl.sh" \
          "$HOME/.config/theme-hub/install-gpu-policy.sh" \
          "$HOME/.config/theme-hub/install-vpn-helper.sh" \

@@ -451,7 +451,12 @@ def probe_live_proxy(http_port: int = 10809, timeout: float = 5.0) -> tuple[bool
         {"http": f"http://127.0.0.1:{http_port}", "https": f"http://127.0.0.1:{http_port}"}
     )
     opener = urllib.request.build_opener(handler)
-    for url in ("https://cp.cloudflare.com/generate_204", "https://www.gstatic.com/generate_204"):
+    for url in (
+        "https://cp.cloudflare.com/generate_204",
+        "https://www.gstatic.com/generate_204",
+        "https://connectivitycheck.gstatic.com/generate_204",
+        "https://www.google.com/generate_204",
+    ):
         t0 = time.monotonic()
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
@@ -555,7 +560,22 @@ def validate_and_apply_config(new_cfg: dict, restart: bool = True) -> None:
                 pass
     if restart:
         subprocess.run(["systemctl", "enable", "xray.service"], capture_output=True)
-        subprocess.run(["systemctl", "restart", "xray.service"], check=True)
+        res = subprocess.run(["systemctl", "restart", "xray.service"], capture_output=True, text=True)
+        if res.returncode != 0:
+            sp_port, hp_port = extract_inbound_ports(new_cfg)
+            busy = []
+            for p_check in (sp_port, hp_port):
+                try:
+                    with socket.create_connection(("127.0.0.1", int(p_check)), timeout=0.25):
+                        busy.append(str(p_check))
+                except OSError:
+                    pass
+            if busy:
+                raise RuntimeError(
+                    f"Не удалось запустить xray.service: порт(ы) {', '.join(busy)} уже заняты другим VPN-клиентом "
+                    f"(v2rayN/Nekoray/Hiddify/xray). Закройте его и повторите."
+                )
+            raise RuntimeError(f"Не удалось запустить xray.service: {(res.stderr or res.stdout).strip()}")
 
 
 def write_status_file(
@@ -825,7 +845,16 @@ def cmd_apply_uri(uri: str, mode: str = "manual", skip_probe: bool = False) -> i
 
     ms = float("inf")
     if not skip_probe:
+        if not Path(XRAY_BIN).is_file():
+            print(f"Не найден бинарник Xray ({XRAY_BIN}). Установите пакет xray.", file=sys.stderr)
+            return 1
         ok, ms = probe_node_via_xray(node, keep_fragment=keep_fragment)
+        if not ok:
+            # Автоматический fallback: пробуем противоположный режим фрагментации
+            ok_alt, ms_alt = probe_node_via_xray(node, keep_fragment=not keep_fragment)
+            if ok_alt:
+                ok, ms = ok_alt, ms_alt
+                keep_fragment = not keep_fragment
         if not ok:
             print(f"Узел {node['address']}:{node['port']} не прошёл реальную проверку туннеля (HTTPS 204)", file=sys.stderr)
             return 1
@@ -841,7 +870,12 @@ def cmd_apply_uri(uri: str, mode: str = "manual", skip_probe: bool = False) -> i
         else:
             raise
     sync_mode = "manual" if mode == "manual" else "adapt"
-    save_env({"SYNC_MODE": sync_mode, "PINNED_KEY": "", "LAST_NODE_KEY": node["canonical_key"]})
+    save_env({
+        "SYNC_MODE": sync_mode,
+        "KEEP_FRAGMENT": "1" if keep_fragment else "0",
+        "PINNED_KEY": "",
+        "LAST_NODE_KEY": node["canonical_key"],
+    })
     msg = f"Применён VPS {node['address']}:{node['port']}" + (f" ({ms:.0f} мс)" if ms < float("inf") else "")
     write_status_file(msg, load_env(), True, ms if ms < float("inf") else None)
     print(msg)

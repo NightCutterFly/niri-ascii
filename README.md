@@ -36,12 +36,12 @@ Built to feel like a cohesive, zero-terminal desktop out of the box — even if 
 
 ### 6 One-Click Desktop Layouts
 Switch the entire desktop geometry, Eww panel layout, and Rofi launcher style in one click from **Theme Hub → Layouts** — every layout pairs with any color theme:
-1. **CRT Terminal (ASCII)** — `0px` sharp corners, CRT scanlines, phosphor glow, pixel icons, LED sliders, live CPU/GPU sparklines, and a 5-bar media equalizer.
-2. **Cyber-Glass (ASCII)** — translucent scanline glass pills, neon bottom accents, Cyber-HUD Rofi.
-3. **Windows Taskbar (Bottom Dock)** — full-width bottom bar with a Start button (`⊞`), workspaces, tray, and clock — great for Windows newcomers.
-4. **Floating Islands** — clean floating pills with a 6×3 showcase app launcher.
-5. **Sharp Cyberpunk** — zero-radius architectural HUD + Raycast-style launcher.
-6. **Zen Dynamic Island** — 3 minimal capsule islands + Spotlight-style launcher.
+1. **Floating Islands** — clean floating pills with a 6×3 showcase app launcher.
+2. **Bottom Taskbar (Windows)** — full-width bottom bar with a Start button (`⊞`), workspaces, tray, and clock — great for Windows newcomers.
+3. **Cyber Tiling** — zero-radius architectural HUD + Raycast-style launcher.
+4. **Dynamic Island Capsules** — 3 minimal capsule islands + Spotlight-style launcher.
+5. **CRT Terminal (ASCII)** — `0px` sharp corners, CRT scanlines, phosphor glow, pixel icons, LED sliders, live CPU/GPU sparklines, and a 5-bar media equalizer.
+6. **Cyber-Glass (ASCII)** — translucent scanline glass pills, neon bottom accents, Cyber-HUD Rofi.
 
 ### GTK4 / Libadwaita Control Center (`Mod + Alt + T`)
 Resident D-Bus daemon (`~15 ms` instant open) with **English / Russian** UI switching:
@@ -49,7 +49,7 @@ Resident D-Bus daemon (`~15 ms` instant open) with **English / Russian** UI swit
 - **Displays & Audio:** Drag-and-drop multi-monitor editor (resolution, refresh rate, scale, rotation, VRR, 15s auto-revert), PipeWire/WirePlumber volume & per-app audio mixer.
 - **Hardware & Power:** Dynamic GPU detection (NVIDIA/AMD/Intel via PCI/lspci — no hardcoded GPU models; automatically disables dGPU daemons on iGPU-only PCs), live `dGPU` / `iGPU` wattage & utilization telemetry, battery charge limits (ASUS & standard sysfs), and Hypridle sleep timers.
 - **Gaming & Peripherals:** Native DualShock 4 / DualSense / Xbox monitor, stick calibration, deadzone & RGB LED control, persistent Xbox 360 emulation, and short-tap PS button launcher for fullscreen Steam Big Picture.
-- **Networking & System:** Xray VLESS/Reality VPN & subscription manager, `nftables` firewall, interactive Niri hotkey capturer, default MIME apps, screenshot/screencast tools, config backup (`.zip`), and clean GitHub repo exporter.
+- **Networking & System:** Xray VLESS/Reality VPN & subscription manager, `nftables` firewall, interactive Niri hotkey capturer, default MIME apps, screenshot/screencast tools, diagnostic bug-report collector (`niri-debug-report`), and config backup (`.zip`).
 
 ### Beginner-Friendly Welcome & Quick-Start App (`Mod + F1`)
 Opens automatically on first login (can be toggled off or reopened anytime via `Super + F1`, the `?` button in Settings, or right-clicking the settings icon on the panel):
@@ -58,9 +58,10 @@ Opens automatically on first login (can be toggled off or reopened anytime via `
 - **Linux Gaming quick-start** (Steam Play / Proton, Lutris, ProtonDB, hybrid GPU tips).
 - **1-click essential apps installer** (`Steam`, `Lutris`, `Telegram`, `Discord`, `Firefox`, `VLC`, `OBS Studio`, `qBittorrent`, `LibreOffice`).
 
-### Native C ASCII Lockscreen & Greetd Login (`ascii-lock`)
+### Native C ASCII Lockscreen (`ascii-lock`)
 - Written in pure C (`wayland-client`, `ext-session-lock-v1`, `wlr-layer-shell`, `wlr-screencopy`, OpenMP).
-- `~5 ms` cold start, live screen crystallization into ASCII, custom video/procedural loop, and 240 FPS particle shatter on unlock.
+- `~5 ms` cold start, live screen crystallization into ASCII, custom video/procedural loop, and 240 FPS particle shatter on unlock (`Mod + Alt + L`).
+- **Experimental / Disabled in Alpha (`0.1.0-alpha.1`):** System login manager replacement via Greetd (`install-login.sh`) is disabled in Alpha until safe Display Manager backup/restore is implemented. Active-session screen locking works normally.
 
 ### Self-Healing Desktop Safeguards
 - **Display Failsafe (`display-failsafe.py`):** automatically re-enables the built-in display if all connected outputs end up disabled.
@@ -74,36 +75,49 @@ Opens automatically on first login (can be toggled off or reopened anytime via `
 > **Recommended base:** [CachyOS](https://cachyos.org/) or Arch Linux with `pacman` and an AUR helper (`paru` or `yay`).
 
 ```bash
-git clone https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles
+git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles
 cd ~/niri-ascii-dotfiles
 chmod +x install.sh
 ./install.sh
 ```
 
 What `install.sh` does:
-1. Installs required official packages via `pacman` (`niri`, `rofi`, `swaync`, `kitty`, `awww`, `hypridle`, `gtk4`, `libadwaita`, `polkit-gnome`, `pciutils`, `power-profiles-daemon`, `papirus-icon-theme`, fonts, etc.).
-2. Installs `eww` (and optional `mpvpaper` for video wallpapers) via `paru`/`yay` if available.
-3. Backs up your existing `~/.config/*` directories to `~/.config-backup-<timestamp>`.
-4. Installs all configs with portable `$HOME` paths, compiles `ascii-lock` and the Telegram Wayland WebKit shim, and validates the Niri config.
-5. Optionally enables the ASCII Greetd login screen and reloads the live session.
+1. Optionally installs required and optional official packages via `pacman` (`niri`, `xwayland-satellite`, `rofi`, `swaync`, `kitty`, `awww`, `gtk4`, `libadwaita`, `gcc`, `wayland-protocols`, `libxkbcommon`, etc.).
+2. Optionally installs `eww` (required for the panel) and `mpvpaper` (optional, for video wallpapers) via `paru`/`yay`/`pikaur`.
+3. Runs a **dependency preflight check** — if any required command, Python module, or C build library is missing, the installer aborts **before** creating backups or modifying `~/.config`.
+4. Backs up your existing managed `~/.config/*` directories to a unique `~/.config-backup-<timestamp>-<id>` directory and preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`).
+5. Installs all configs with portable `$HOME` paths, compiles `ascii-lock` and the optional Telegram Wayland WebKit shim, validates the Niri config, and reloads the live session (Greetd Display Manager replacement is disabled in Alpha).
 
 After installation, **reboot** (or log out and select the **Niri** session).
 
 ---
 
-## Updating
+## Updating & Rollback
 
-Update scripts, Theme Hub, Eww bar, layouts, and fixes **without reinstalling packages or resetting your personal settings** (your theme, wallpapers, monitor layout `niri/settings.kdl`, VPN/Xray config, GPU/gamepad settings, and pinned Rofi apps are preserved):
+Update scripts, Theme Hub, Eww bar, layouts, and fixes **without reinstalling packages or resetting your personal settings** (your theme, wallpapers, monitor layout `niri/settings.kdl`, VPN/Xray config, GPU/gamepad settings, and pinned Rofi apps are preserved).
 
-```bash
-cd ~/niri-ascii-dotfiles && ./update.sh
-```
-
-Or run the one-liner from anywhere:
+### Upgrade to a new release tag
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/update.sh | bash
+cd ~/niri-ascii-dotfiles
+git fetch --tags
+git checkout --detach <new-tag>
+./update.sh --no-pull
 ```
+
+### Roll back to a previous release tag
+
+```bash
+cd ~/niri-ascii-dotfiles
+git checkout --detach <previous-tag>
+./update.sh --no-pull
+```
+
+> **Note:** Rolling back restores Niri ASCII dotfiles, scripts, and configs only. It does **not** downgrade or remove system packages (`pacman`/AUR) or GPU/system drivers.
+
+### Developers tracking `main`
+
+If your local repository is checked out on `main` with a clean working tree, running `./update.sh` fast-forwards `main` (`git pull --ff-only`) before applying updates. If you are on a detached release tag, `./update.sh` will **not** switch you to `main`.
 
 ---
 

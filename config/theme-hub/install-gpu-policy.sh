@@ -13,9 +13,15 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ ! -f "$TARGET" ]]; then
-  echo "Файл $TARGET не найден — пропуск." >&2
-  exit 0
+  if [[ -f "$SRC_DIR/gpu-power-state.sh" ]]; then
+    install -m 755 "$SRC_DIR/gpu-power-state.sh" "$TARGET"
+    echo "OK: установлен $TARGET из $SRC_DIR/gpu-power-state.sh"
+  else
+    echo "Файл $TARGET не найден — пропуск." >&2
+    exit 0
+  fi
 fi
 
 if [[ ! -f "${TARGET}.bak-pre-policy" ]]; then

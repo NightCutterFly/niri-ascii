@@ -29,6 +29,9 @@ TDP_WATTS=${TDP}
 EOF
 chmod 644 "$CONF"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -x /usr/local/bin/gpu-power-state.sh ]]; then
   /usr/local/bin/gpu-power-state.sh "$ACTION" || true
+elif [[ -x "$SCRIPT_DIR/gpu-power-state.sh" ]]; then
+  "$SCRIPT_DIR/gpu-power-state.sh" "$ACTION" || true
 fi

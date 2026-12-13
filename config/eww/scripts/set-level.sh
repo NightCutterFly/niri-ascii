@@ -28,7 +28,7 @@ case "$kind" in
     (( val < 1 )) && val=1
     (( val > 100 )) && val=100
     mark_drag brightness
-    brightnessctl -c backlight set "${val}%" >/dev/null 2>&1 || exit 1
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set "${val}%" >/dev/null 2>&1 || exit 1
     eww update "brightness_level=$val" >/dev/null 2>&1 || true
     ;;
   volume)

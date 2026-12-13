@@ -6,8 +6,8 @@
 # monitor layout, VPN/Xray config, GPU/gamepad state, Rofi pinned apps).
 #
 # Usage:
-#   cd ~/niri-ascii-dotfiles && ./update.sh
-#   curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/update.sh | bash
+#   cd ~/niri-ascii-dotfiles && ./update.sh --no-pull   # apply checked-out release tag
+#   cd ~/niri-ascii-dotfiles && ./update.sh             # pull current branch (e.g. main) & apply
 # ==============================================================================
 set -euo pipefail
 
@@ -17,7 +17,36 @@ for arg in "$@"; do
   [[ "$arg" == "--no-pull" ]] && NO_PULL=1
 done
 
-# Determine repo directory (supports both local ./update.sh and `curl ... | bash`)
+sync_repo_tree() {
+  local dir="$1"
+  if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null || true)" ]]; then
+    echo "ERROR: Local uncommitted changes detected in $dir." >&2
+    echo "Refusing to pull or switch versions to avoid losing local changes." >&2
+    echo "Commit/stash your changes, or run './update.sh --no-pull' to apply the current tree as-is." >&2
+    exit 1
+  fi
+
+  local branch
+  branch="$(git -C "$dir" symbolic-ref --short -q HEAD 2>/dev/null || true)"
+  if [[ -z "$branch" ]]; then
+    local tag
+    tag="$(git -C "$dir" describe --tags --exact-match 2>/dev/null || true)"
+    if [[ -n "$tag" ]]; then
+      echo "==> Pinned at release tag '$tag' (detached HEAD) — skipping git pull (will not switch to main)."
+    else
+      echo "==> Detached HEAD detected — skipping git pull (will not switch to main)."
+    fi
+    echo "    To switch releases: git fetch --tags && git checkout --detach <tag> && ./update.sh --no-pull"
+    return 0
+  fi
+
+  echo "==> Pulling latest changes on branch '$branch'..."
+  git -C "$dir" pull --ff-only || {
+    echo "Note: git pull --ff-only skipped (diverged or offline). Continuing with local files..."
+  }
+}
+
+# Determine repo directory
 REPO_DIR=""
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   CAND="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,20 +56,16 @@ fi
 if [[ -z "$REPO_DIR" ]]; then
   REPO_DIR="$HOME/niri-ascii-dotfiles"
   if [[ -d "$REPO_DIR/.git" ]]; then
-    echo "==> Updating existing repository in $REPO_DIR..."
-    git -C "$REPO_DIR" pull --ff-only || {
-      echo "Note: fast-forward pull skipped (local changes in $REPO_DIR). Using current tree."
-    }
+    if [[ "$NO_PULL" -eq 0 ]] && command -v git >/dev/null 2>&1; then
+      sync_repo_tree "$REPO_DIR"
+    fi
   else
     command -v git >/dev/null 2>&1 || { echo "Error: git is required." >&2; exit 1; }
     echo "==> Cloning repository to $REPO_DIR..."
     git clone --depth=1 "$REPO_URL" "$REPO_DIR"
   fi
 elif [[ "$NO_PULL" -eq 0 && -d "$REPO_DIR/.git" ]] && command -v git >/dev/null 2>&1; then
-  echo "==> Pulling latest changes from GitHub..."
-  git -C "$REPO_DIR" pull --ff-only || {
-    echo "Note: git pull --ff-only skipped (local edits or offline). Continuing with local files..."
-  }
+  sync_repo_tree "$REPO_DIR"
 fi
 
 if [[ ! -d "$REPO_DIR/config/theme-hub" ]]; then

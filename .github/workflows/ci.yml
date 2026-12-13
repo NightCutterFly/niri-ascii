@@ -20,6 +20,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev shellcheck
 
+      - name: Check repository whitespace & diff hygiene
+        run: git diff --check
+
       - name: Run niri-debug-report redaction tests
         run: python3 tests/test_debug_report_redaction.py
 
@@ -31,12 +34,22 @@ jobs:
             -o /tmp/test_ascii_core_clipping -lwayland-client -lm
           /tmp/test_ascii_core_clipping
 
-      - name: Build ascii_core.so and ascii-lock
+      - name: Build native ascii_core.so, ascii-lock, and Telegram WebKit shim
         run: |
           bash config/ascii-lock/build.sh
           test -s config/ascii-lock/ascii_core.so && test -x config/ascii-lock/ascii_core.so
           test -s config/ascii-lock/ascii-lock && test -x config/ascii-lock/ascii-lock
+          gcc -shared -fPIC -O2 -Wall -Wextra telegram-prefer-webkit41.c -o /tmp/telegram-prefer-webkit41.so -ldl
+          test -s /tmp/telegram-prefer-webkit41.so
           git status --short config/ascii-lock/
+
+      - name: Run updater regression tests
+        run: |
+          bash tests/test_update_ascii_lock_marker.sh
+          bash tests/test_update_theme_backup.sh
+
+      - name: Run installer mock tests
+        run: bash tests/test_install_mock.sh
 
       - name: Check shell script syntax (bash -n)
         run: |
@@ -48,7 +61,7 @@ jobs:
         run: |
           python3 -m py_compile $(find . -name '*.py' -not -path './.git/*' | sort)
 
-      - name: Run ShellCheck on main scripts
+      - name: Run ShellCheck on main & test scripts
         run: |
           shellcheck \
             install.sh \
@@ -58,4 +71,7 @@ jobs:
             xbox360-run \
             config/ascii-lock/build.sh \
             config/ascii-lock/install-login.sh \
-            config/theme-hub/gpu-policy-helper.sh
+            config/theme-hub/gpu-policy-helper.sh \
+            tests/test_install_mock.sh \
+            tests/test_update_ascii_lock_marker.sh \
+            tests/test_update_theme_backup.sh

@@ -29,11 +29,7 @@ get_mic_muted() {
 }
 
 get_bright() {
-  local cur max
-  cur="$(brightnessctl --class=backlight get 2>/dev/null || echo 0)"
-  max="$(brightnessctl --class=backlight max 2>/dev/null || echo 100)"
-  (( max > 0 )) || max=100
-  echo $(( (cur * 100 + max / 2) / max ))
+  "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" get 2>/dev/null || echo 0
 }
 
 kill_prev_timer() {
@@ -169,11 +165,11 @@ case "${1:-}" in
     show_mic_state
     ;;
   bright-up)
-    brightnessctl --class=backlight set +10% >/dev/null 2>&1 || true
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set +10% >/dev/null 2>&1 || true
     show_bright_state
     ;;
   bright-down)
-    brightnessctl --class=backlight set 10%- >/dev/null 2>&1 || true
+    "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set 10%- >/dev/null 2>&1 || true
     show_bright_state
     ;;
   set)
@@ -203,7 +199,7 @@ case "${1:-}" in
       [[ -f "$HOVER_FILE" ]] || schedule_hide "$HIDE_DELAY"
     elif [[ "$kind" == "brightness" ]]; then
       (( val < 1 )) && val=1
-      brightnessctl --class=backlight set "${val}%" >/dev/null 2>&1 || true
+      "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set "${val}%" >/dev/null 2>&1 || true
       eww update "brightness_level=$val" \
         "osd_icon=$ICO/brightness.svg" "osd_val=$val" "osd_text=${val}%" "osd_muted=false" >/dev/null 2>&1 || true
       [[ -f "$HOVER_FILE" ]] || schedule_hide "$HIDE_DELAY"
@@ -221,9 +217,9 @@ case "${1:-}" in
       show_vol_state
     elif [[ "$kind" == "brightness" ]]; then
       if [[ "$dir" == "up" ]]; then
-        brightnessctl --class=backlight set +5% >/dev/null 2>&1 || true
+        "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set +5% >/dev/null 2>&1 || true
       else
-        brightnessctl --class=backlight set 5%- >/dev/null 2>&1 || true
+        "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set 5%- >/dev/null 2>&1 || true
       fi
       show_bright_state
     fi

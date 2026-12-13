@@ -47,8 +47,8 @@ if [[ "$kind" == brightness ]]; then
   (( value < 1 )) && value=1
   # Именно со знаком процента! Без него brightnessctl трактует число как
   # абсолютное значение в сырых единицах.
-  brightnessctl -c backlight set "$value%" >/dev/null 2>&1 \
-    || { log "  ошибка brightnessctl"; exit 1; }
+  "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set "$value%" >/dev/null 2>&1 \
+    || { log "  ошибка backlight-ctl"; exit 1; }
   eww update "brightness_level=$value" >/dev/null 2>&1
 else
   wpctl set-volume @DEFAULT_AUDIO_SINK@ "$value%" >/dev/null 2>&1 \

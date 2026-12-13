@@ -17,6 +17,9 @@ void *dlopen(const char *filename, int flags) {
     static void *(*real_dlopen)(const char *, int) = NULL;
     if (!real_dlopen) {
         real_dlopen = dlsym(RTLD_NEXT, "dlopen");
+        if (!real_dlopen) {
+            return NULL;
+        }
     }
     if (filename && strstr(filename, "libwebkitgtk-6.0")) {
         return NULL;
