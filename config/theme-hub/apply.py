@@ -2001,10 +2001,17 @@ def build_niri_animations_kdl(preset: str, speed: float = 1.0) -> str:
 }}"""
 
 
-def _detect_igpu_drm_device() -> str:
-    """На гибридных ноутбуках (iGPU + NVIDIA dGPU) возвращает /dev/dri/cardN встройки для Niri."""
-    igpu_card = ""
-    has_nvidia = False
+def _detect_hybrid_drm_devices() -> tuple[str, str]:
+    """
+    На гибридных ноутбуках (iGPU + NVIDIA dGPU) возвращает (igpu_dev, ignore_nv_dev)
+    для блока debug { render-drm-device ...; ignore-drm-device ...; } в niri/theme.kdl.
+    Использует стабильные пути /dev/dri/by-path/pci-<bdf>-card (если есть), чтобы
+    нумерация card0/card1 после перезагрузки не сбивала выбор GPU.
+    ignore-drm-device добавляется только если к NVIDIA сейчас не подключён внешний монитор.
+    """
+    igpu_dev = ""
+    nv_dev = ""
+    nv_has_connected = False
     for card_dir in sorted(Path("/sys/class/drm").glob("card[0-9]*")):
         if "-" in card_dir.name:
             continue
@@ -2016,13 +2023,25 @@ def _detect_igpu_drm_device() -> str:
             continue
         if not cls.startswith("0x03"):
             continue
-        if vendor == "0x10de":
-            has_nvidia = True
-        elif vendor in ("0x1002", "0x8086") and not igpu_card:
-            cand = Path("/dev/dri") / card_dir.name
-            if cand.exists():
-                igpu_card = str(cand)
-    return igpu_card if (has_nvidia and igpu_card) else ""
+        bdf = dev_dir.resolve().name
+        by_path = Path(f"/dev/dri/by-path/pci-{bdf}-card")
+        cand = str(by_path) if by_path.exists() else str(Path("/dev/dri") / card_dir.name)
+        if not Path(cand).exists():
+            continue
+        if vendor == "0x10de" and not nv_dev:
+            nv_dev = cand
+            for st_file in Path("/sys/class/drm").glob(f"{card_dir.name}-*/status"):
+                try:
+                    if st_file.read_text(encoding="utf-8", errors="ignore").strip() == "connected":
+                        nv_has_connected = True
+                        break
+                except OSError:
+                    pass
+        elif vendor in ("0x1002", "0x8086") and not igpu_dev:
+            igpu_dev = cand
+    if igpu_dev and nv_dev:
+        return igpu_dev, ("" if nv_has_connected else nv_dev)
+    return "", ""
 
 
 def apply_niri(st: dict, th: dict, lay: dict) -> bool:
@@ -2050,8 +2069,13 @@ def apply_niri(st: dict, th: dict, lay: dict) -> bool:
 
     anim_block = build_niri_animations_kdl(anim_preset, anim_speed)
 
-    igpu_drm = _detect_igpu_drm_device()
-    drm_block = f'debug {{\n    render-drm-device "{igpu_drm}"\n}}\n\n' if igpu_drm else ""
+    igpu_drm, nv_ignore_drm = _detect_hybrid_drm_devices()
+    drm_lines = []
+    if igpu_drm:
+        drm_lines.append(f'    render-drm-device "{igpu_drm}"')
+    if nv_ignore_drm:
+        drm_lines.append(f'    ignore-drm-device "{nv_ignore_drm}"')
+    drm_block = ("debug {\n" + "\n".join(drm_lines) + "\n}\n\n") if drm_lines else ""
 
     kdl = (
         f"""// Сгенерировано Theme Hub

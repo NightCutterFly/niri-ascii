@@ -707,8 +707,7 @@ window-rule {
     opacity 0.85
 }
 
-// Niri рендерит на AMD iGPU и не открывает RTX 3070, чтобы dGPU могла выгружаться в 0 Вт на батарее
-// (если подключишь внешний монитор к порту NVIDIA — просто закомментируй ignore-drm-device)
+// Niri рендерит на iGPU и не удерживает dGPU (настраивается автоматически в theme.kdl через Theme Hub)
 debug {
     honor-xdg-activation-with-invalid-serial
 }
