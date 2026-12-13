@@ -308,6 +308,9 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
     "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
     eww reload >/dev/null 2>&1 || true
   fi
+  if [[ -x "$HOME/.config/niri/start-extras.sh" ]]; then
+    "$HOME/.config/niri/start-extras.sh" >/dev/null 2>&1 || true
+  fi
   # Restart Theme Hub daemon cleanly so updated UI appears immediately
   systemctl --user stop theme-hub-daemon.service 2>/dev/null || true
   for p in $(pgrep -x python3 2>/dev/null || true); do

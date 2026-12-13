@@ -172,7 +172,7 @@ clear_holders_note() { rm -f "$HOLDERS_FILE" 2>/dev/null; }
 # ---------------------------------------------------------------- powerd ---
 stop_powerd() {
   command -v systemctl >/dev/null 2>&1 || return 0
-  for svc in nvidia-powerd.service nvidia-persistenced.service; do
+  for svc in nvidia-powerd.service nvidia-persistenced.service cardwired.service switcheroo-control.service; do
     systemctl is-active --quiet "$svc" 2>/dev/null \
       && systemctl stop "$svc" >/dev/null 2>&1
   done
@@ -180,7 +180,7 @@ stop_powerd() {
 }
 start_powerd() {            # только если ты сам включил службу (enable)
   command -v systemctl >/dev/null 2>&1 || return 0
-  for svc in nvidia-powerd.service nvidia-persistenced.service; do
+  for svc in nvidia-powerd.service nvidia-persistenced.service cardwired.service switcheroo-control.service; do
     systemctl is-enabled --quiet "$svc" 2>/dev/null || continue
     systemctl is-active --quiet "$svc" 2>/dev/null \
       || systemctl start --no-block "$svc" >/dev/null 2>&1
