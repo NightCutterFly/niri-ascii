@@ -18,7 +18,7 @@ jobs:
       - name: Install build & lint dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev shellcheck
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libpam0g-dev shellcheck
 
       - name: Check repository whitespace & diff hygiene
         run: git diff --check

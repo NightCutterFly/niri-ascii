@@ -150,7 +150,7 @@ if command -v pkg-config >/dev/null 2>&1; then
   done
 fi
 
-if [[ ! -f /usr/include/security/pam_appl.h ]]; then
+if [[ ! -f "${NIRI_ASCII_PAM_HEADER:-/usr/include/security/pam_appl.h}" ]]; then
   MISSING_CMDS+=("pam(pam_appl.h)")
   MISSING_PKGS+=("pam")
 fi

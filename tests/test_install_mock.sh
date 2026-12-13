@@ -5,6 +5,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
+MOCK_PAM_HDR="$TMP_ROOT/pam_appl.h"
+: > "$MOCK_PAM_HDR"
+export NIRI_ASCII_PAM_HEADER="$MOCK_PAM_HDR"
 
 setup_mock_bin() {
   local mock_bin="$1"
