@@ -286,7 +286,13 @@ PY
   fi
 fi
 
-echo "==> [4/4] Reloading active Wayland session..."
+  if [[ -f "$REPO_DIR/config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" ]]; then
+    mkdir -p "$HOME/.config/wireplumber/wireplumber.conf.d"
+    install -m 644 "$REPO_DIR/config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" \
+      "$HOME/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf"
+  fi
+
+  echo "==> [4/4] Reloading active Wayland session..."
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
     _ns=""
@@ -307,6 +313,9 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if command -v eww >/dev/null 2>&1; then
     "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
     eww reload >/dev/null 2>&1 || true
+  fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet wireplumber.service 2>/dev/null; then
+    systemctl --user restart wireplumber.service >/dev/null 2>&1 || true
   fi
   if [[ -x "$HOME/.config/niri/start-extras.sh" ]]; then
     "$HOME/.config/niri/start-extras.sh" >/dev/null 2>&1 || true

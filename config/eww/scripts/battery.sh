@@ -9,7 +9,9 @@ STATE="$HOME/.cache/eww/battery-notify-level"
 ICONS="$HOME/.config/eww/icons"
 mkdir -p "$(dirname "$STATE")" 2>/dev/null || true
 
-for bat in /sys/class/power_supply/BAT*; do
+for bat in /sys/class/power_supply/*; do
+  [[ -r "$bat/type" && "$(<"$bat/type")" == "Battery" ]] || continue
+  [[ -r "$bat/scope" && "$(<"$bat/scope")" == "Device" ]] && continue
   [[ -r "$bat/capacity" && -r "$bat/status" ]] || continue
   level="$(<"$bat/capacity")"
   status="$(<"$bat/status")"

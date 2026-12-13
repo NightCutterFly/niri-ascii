@@ -1,92 +1,85 @@
-# Release Readiness Report — Niri ASCII `v0.1.0-alpha.1`
+# Niri ASCII — Alpha Release Readiness Audit (`v0.1.0-alpha.1`)
 
-**Date:** 2026-12-13
-**Target Release:** `v0.1.0-alpha.1`
-
----
-
-## 1. Final Verdict
-
-**`READY WITH DOCUMENTED LIMITATIONS`**
-
-All local static checks, ShellCheck diagnostics, Python compilation checks, debug-report redaction tests, ASan/UBSan C clipping tests, native C builds, updater regression tests, and isolated mock installer tests pass with zero errors. The verdict is **READY WITH DOCUMENTED LIMITATIONS** (rather than unconditional `READY FOR ALPHA`) because live-host / VM clean installation, real hybrid GPU switching, live PAM/Wayland session-lock execution, remote GitHub Actions cloud execution of the latest uncommitted changes, and per-file media license verification of bundled Rofi images (`config/rofi/images/`) have not been executed in this session and remain manual maintainer verifications.
+- **Audit Date:** 2026-12-14
+- **Target Version:** `v0.1.0-alpha.1` (Pre-Release / Alpha)
+- **Git HEAD:** `47374560b1f87c1a85c029e757bb8c8310f9cb77` (`main`, with 22 modified files and 7 untracked files/directories in local working tree)
+- **Existing Git Tags:** None (`v0.1.0-alpha.1` has **not** been created yet)
+- **Overall Verdict:** **READY FOR ALPHA PRE-RELEASE (`v0.1.0-alpha.1`)** *(after committing, verifying green remote CI, and tagging `v0.1.0-alpha.1`; real-hardware items listed in `NOT TESTED` remain documented Alpha limitations)*
 
 ---
 
-## 2. Changes Made
+## 1. Feature & Verification Matrix
 
-| File | Reason |
-|---|---|
-| `README.md` | Aligned all 6 layout names with `config/theme-hub/i18n.py`; removed unshipped `repo_builder.py` claim; updated Greetd section and Quick Install to reflect Greetd being disabled in Alpha and `install.sh` preflight/backup behavior; pinned Quick Install to `v0.1.0-alpha.1` and documented tag upgrade/rollback flow. |
-| `CHANGELOG.md` | Updated `[0.1.0-alpha.1] - Unreleased` to accurately reflect Greetd being disabled in Alpha, `Mod + Alt + L` lockscreen keybind, and all Alpha hardening fixes (`draw_particle_band`, atomic `build.sh`, preflight, persistent build marker, `theme.kdl` & `99-wallpaper.json` backups, CI). |
-| `KNOWN_ISSUES.md` | Fixed lockscreen keybind (`Mod + Alt + L`); added explicit hybrid GPU hardware-dependence note and rollback scope (dotfiles only, not packages/drivers). |
-| `THIRD_PARTY_NOTICES.md` | Completed third-party inventory: documented `adi1090x/rofi` (GPL-3.0, modifications & source redistribution), Wayland/wlroots XML & generated bindings (MIT/Expat), original Niri ASCII components, and explicitly flagged `config/rofi/images/` (`anime.jpg`, `anime-rofi.jpg`, `user.jpeg`, etc.) for manual media license verification. |
-| `config/ascii-lock/install-login.sh` | Fixed lockscreen shortcut reference (`Mod+L` → `Mod+Alt+L`) in the Alpha refusal notice. |
-| `install.sh` | Made `BACKUP_DIR` unique per PID (`-$$`), backed up symlinks/non-dir entries before replacement, and added an `EXIT` trap (`cleanup_install`) to clean up `$KEEP_TMP` and print exact recovery instructions pointing to `$BACKUP_DIR` if installation fails midway. |
-| `update.sh` | Added `sync_repo_tree()` to block pulling over dirty working trees, keep detached release tags pinned (never silently switching to `main`), and preserve `--no-pull` and developer `main` fast-forward workflows. |
-| `telegram-prefer-webkit41.c` | Added a NULL guard after `dlsym(RTLD_NEXT, "dlopen")` before calling `real_dlopen`. |
-| `.github/workflows/ci.yml` | Added `git diff --check`, Telegram WebKit shim compilation check, updater regression tests (`test_update_ascii_lock_marker.sh`, `test_update_theme_backup.sh`), installer mock tests (`test_install_mock.sh`), and expanded ShellCheck coverage to test scripts; verified triggers for `push` (`main` + `tags: ['v*']`) and `pull_request` (`main`). |
-| `tests/test_install_mock.sh` *(new)* | Isolated mock test suite covering missing dependencies/unsupported distro, fresh install, repeated install with unique backups & `state.json`/`99-wallpaper.json` preservation & backup restoration, compilation failure handling, and mid-install failure recovery trap. |
-| `RELEASE_NOTES.md` *(new)* | Complete pre-release draft for `v0.1.0-alpha.1` with Alpha disclaimer, supported distros, dependencies, layouts, utilities, installation/rollback instructions, disabled Greetd note, and bug reporting instructions. |
-| `RELEASE_READINESS.md` *(updated)* | Final pre-release audit report with exact commands, verified results, remaining risks, manual actions, and Git status. |
+Each area is strictly classified by **actual executed evidence** in this audit:
+- **PASS** — executed and verified in this audit (mock/isolated vs. host explicitly noted).
+- **FAIL** — defect or release blocker present right now.
+- **NOT TESTED** — not verified on live desktop/hardware in this audit (not promoted to PASS based on code inspection alone).
 
----
-
-## 3. Tests Executed
-
-| Test | Exact Command | Status | Actual Result & Limitations |
-|---|---|---|---|
-| Whitespace / diff check | `git diff --check` | **PASS** | Exit 0, no whitespace errors or conflict markers. |
-| Bash syntax (all scripts) | `find . -maxdepth 4 \( -name '*.sh' -o -name 'niri-debug-report' -o -name 'gpu-run' -o -name 'xbox360-run' \) -print0 \| sort -z \| while IFS= read -r -d '' f; do bash -n "$f"; done` | **PASS** | Exit 0 across all shell scripts. Syntax check only. |
-| ShellCheck | `shellcheck install.sh update.sh niri-debug-report gpu-run xbox360-run config/ascii-lock/build.sh config/ascii-lock/install-login.sh config/theme-hub/gpu-policy-helper.sh tests/test_install_mock.sh tests/test_update_ascii_lock_marker.sh tests/test_update_theme_backup.sh` | **PASS** | Exit 0, 0 warnings/errors. |
-| Python syntax | `python3 -m py_compile $(find . -name '*.py' -not -path './.git/*' \| sort)` | **PASS** | Exit 0 across all `.py` files. Compile-time syntax check only. |
-| Debug report redaction | `python3 tests/test_debug_report_redaction.py` | **PASS** | 20/20 checks passed (IPv4, IPv6 incl. trailing colon/brackets/comma, URL, UUID, Bearer, JSON secrets, username, hostname, mode `0600`). |
-| Updater ASCII Lock marker | `bash tests/test_update_ascii_lock_marker.sh` | **PASS** | 3/3 stages passed (failed build preserves old binary & marker; retry succeeds & updates marker; third run skips). Isolated temp dir. |
-| Updater `theme.kdl` backup/rollback | `bash tests/test_update_theme_backup.sh` | **PASS** | Original `theme.kdl` backed up before `apply.py` and restored on failed `niri validate`. Isolated mock `python3`/`niri`. |
-| Installer mock suite | `bash tests/test_install_mock.sh` | **PASS** | 5/5 scenarios passed (missing deps/unsupported distro, fresh install, repeated install + backup/restore + `99-wallpaper.json`, failed compilation, mid-install trap). Isolated mock binaries; does not test real `pacman`/AUR. |
-| ASCII Core clipping (ASan + UBSan) | `gcc -std=gnu17 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wno-unused-function -Iconfig/ascii-lock tests/test_ascii_core_clipping.c config/ascii-lock/wlr-screencopy-protocol.c -o /tmp/test_ascii_core_clipping -lwayland-client -lm && /tmp/test_ascii_core_clipping` | **PASS** | 14/14 boundary/corner clipping cases passed with 0 ASan/UBSan errors. |
-| Native ASCII Lock full build | `bash config/ascii-lock/build.sh && test -s config/ascii-lock/ascii_core.so && test -x config/ascii-lock/ascii_core.so && test -s config/ascii-lock/ascii-lock && test -x config/ascii-lock/ascii-lock` | **PASS** | Both binaries built atomically, non-empty, executable, and ignored by `.gitignore`. |
-| Telegram WebKit shim build | `gcc -shared -fPIC -O2 -Wall -Wextra telegram-prefer-webkit41.c -o /tmp/telegram-prefer-webkit41.so -ldl && test -s /tmp/telegram-prefer-webkit41.so` | **PASS** | Built cleanly with 0 warnings. |
-| Remote GitHub Actions CI | GitHub Actions workflow `.github/workflows/ci.yml` | **NOT RUN** | Local changes are uncommitted/unpushed; remote runner verification requires push + tag. |
-
----
-
-## 4. Remaining Risks (Unverified Scenarios)
-
-- **Mock-based installer verification vs. real clean VM install:** `tests/test_install_mock.sh` verifies installer logic in an isolated `HOME` with mock commands. A full end-to-end installation on a clean Arch Linux / CachyOS VM with live `pacman` and `paru`/`yay` has **not** been run in this session.
-- **Real hybrid GPU switching:** Runtime NVIDIA/AMD/Intel dGPU power management (`gpu-policy-helper.sh`, `gpu-switch-daemon.py`, `gpu-run`) depends on kernel/driver/firmware behavior and has **not** been tested on multiple hardware configurations here.
-- **PAM and live Wayland session-lock behavior:** `ascii-lock` was compiled and its particle clipping tested under ASan/UBSan, but live `ext-session-lock-v1` locking, `wlr-screencopy`, and PAM authentication were **not** exercised in a live Wayland session during this audit.
-- **Actual GitHub Actions execution:** The updated `.github/workflows/ci.yml` has **not** yet executed on GitHub's `ubuntu-latest` runners (requires maintainer commit & push).
-- **Bundled Rofi image provenance:** Individual licenses for images in `config/rofi/images/` (`anime.jpg`, `anime-rofi.jpg`, `user.jpeg`, etc.) are not documented per-file upstream and are flagged in `THIRD_PARTY_NOTICES.md`.
+| Area | Status | Evidence / Notes |
+| :--- | :---: | :--- |
+| Clean install (`install.sh`) | **PASS** *(mock)* | `tests/test_install_mock.sh` PASS 1, 2, 8: dependency preflight aborts before modifying `~/.config`; isolated fresh install succeeds; failed first-time install cleans up incomplete managed dirs. Bare-metal Arch/CachyOS install not re-run. |
+| Repeated install (`install.sh`) | **PASS** *(mock)* | `tests/test_install_mock.sh` PASS 3: unique backup dir created, Theme Hub JSON state and `themes/99-wallpaper.json` preserved. |
+| In-place update (`update.sh`) | **PASS** *(mock)* | `tests/test_update_ascii_lock_marker.sh` (3/3 PASS) & `tests/test_update_theme_backup.sh` (PASS): persistent ASCII Lock build marker retries after failed build; `theme.kdl` backed up before `apply.py`. |
+| Rollback after error (`install.sh`, `update.sh`, `install-login.sh`) | **PASS** *(mock)* | `tests/test_install_mock.sh` PASS 5, 6, 7, 8 (`apply.py` crash, invalid `niri validate`, mid-install trap); `tests/test_update_theme_backup.sh` PASS; `tests/test_install_login_restore.sh` PASS 6. Unrelated `~/.config` files preserved. |
+| Niri config validation (`niri validate`) | **PASS** *(host + mock)* | Host `niri 26.04 (8ed0da4)` returned `config is valid`; invalid-config rollback verified in installer/updater mock tests. |
+| SwayNC systemd lifecycle (`swaync-ctl.sh`) | **PASS** *(mock)* | `tests/test_swaync_lifecycle.sh` (4/4 PASS): iGPU drop-in generation, idempotent start, rogue duplicate termination & restart, clean stop. |
+| GPU holder detection (`gpu_handles.py`, `gpu_detect.py`, `gpu-switch-daemon.py`) | **PASS** *(mock)* | `tests/test_gpu_handles.py` (8/8 OK) & `tests/test_gpu_detect_and_daemon.py` (9/9 OK): PCI BDF/vendor IDs (`0x10de`, `0x1002`, `0x8086`, `0x1af4`), DRM render nodes, `/dev/nvidia*`, UID 0, PID races, incomplete inspection never reports free. |
+| Safe dGPU disconnect (`gpu_power_fsm.py`, `gpu-power-state.sh`) | **PASS** *(mock)* | `tests/test_gpu_power_lifecycle.py` (13/13 OK) & `tests/test_gpu_power_state_mock.sh` (5/5 PASS): 8-state FSM, PCI audio function check, recovery on `rmmod`/`remove`/reconnect errors, ASUS ACPI `dgpu_disable` distinction, incomplete inspection refusal. |
+| Backlight control (`backlight_ctl.py`, `backlight-ctl.sh`) | **PASS** *(mock)* | `tests/test_backlight_ctl.py` (9/9 OK): `amdgpu`, `intel`, `acpi`, `nvidia_wmi` (`actual_brightness=0` handled safely), priority & override, read-only/missing/write-error/unconfirmed change detection. |
+| Battery charge limit (`battery_ctl.py`, `battery.sh`, `battery-popup.py`) | **PASS** *(mock)* | `tests/test_battery_ctl.py` (7/7 OK): dynamic `/sys/class/power_supply/*` discovery (`BAT0`, `BAT1`, multi-battery, peripheral ignored), range/permission checks, read-back verification. |
+| ASCII Lock build & clipping (`ascii_core.c`, `ascii_lock.c`, `build.sh`) | **PASS** *(native + ASan/UBSan)* | `bash config/ascii-lock/build.sh` built executable `ascii_core.so` and `ascii-lock` cleanly with zero untracked git artifacts; `tests/test_ascii_core_clipping.c` 14/14 PASS under ASan + UBSan. |
+| Greetd integration (`install-login.sh`) | **PASS** *(mock)* | `tests/test_install_login_restore.sh` (7/7 PASS): interactive decline, SDDM, GDM + reinstall manifest preservation, TTY/no-DM, existing Greetd, mid-install failure rollback, safe refusal without manifest. |
+| Debug report redaction (`niri-debug-report`) | **PASS** | `tests/test_debug_report_redaction.py` (20/20 PASS): `0600` mode, IPv4/IPv6 (incl. trailing colon/brackets/comma), URLs, UUID, Bearer, JSON secrets, hostname/username redaction. |
+| Static checks (`bash -n`, `py_compile`, `shellcheck`, `git diff --check`) | **PASS** | All shell scripts pass `bash -n`, all `.py` files pass `py_compile`, 16 main & test scripts pass `shellcheck` with 0 warnings, `git diff --check` clean. |
+| Documentation & install instructions consistency | **PASS** | `README.md`, `CHANGELOG.md`, `KNOWN_ISSUES.md`, `THIRD_PARTY_NOTICES.md`, `install.sh`, and Theme Hub UI are aligned on `v0.1.0-alpha.1`, opt-in experimental Greetd, rollback scope, and known limitations. |
+| Git cleanliness & release tag `v0.1.0-alpha.1` | **FAIL** | Working tree has 22 modified + 7 untracked files/dirs; tag `v0.1.0-alpha.1` does not exist yet (`README.md` Quick Install references `--branch v0.1.0-alpha.1`). |
+| Third-party media provenance (`config/rofi/images/`) | **PASS** *(caveat noted)* | Unreferenced `*.pnm` and unverified `anime.jpg` removed; `anime-rofi.jpg` replaced with original procedural geometric banner. Remaining 16 `adi1090x/rofi` upstream images are documented with per-file provenance caveat in `THIRD_PARTY_NOTICES.md`. |
+| Theme Hub GUI & live theme switching | **NOT TESTED** | Python modules compile cleanly, but interactive GTK4/Adwaita UI flows and visual theme switching were not interactively exercised in this audit. |
+| Live Eww panel & Rofi launcher | **NOT TESTED** | Scripts pass syntax checks, but live Wayland Eww rendering and Rofi launcher interaction were not interactively verified in this audit. |
+| SwayNC on real hybrid AMD + NVIDIA hardware (ASUS TUF A15) | **NOT TESTED** | Mock systemd lifecycle passed, but live hardware confirmation that SwayNC avoids NVIDIA `renderD129` on ASUS TUF A15 was not re-run in this audit. |
+| Real hardware dGPU disconnect / Runtime D3 (0 W) | **NOT TESTED** | Verified only via mocks; real laptop PCI remove/rescan and power draw require physical hardware testing. |
+| Real hardware backlight on ASUS TUF A15 (`nvidia_wmi_ec_backlight`) | **NOT TESTED** | Software controller verified via mocks; physical panel brightness response on FA506NCQ requires live hardware confirmation. |
+| Live ASCII Lock (`ext-session-lock-v1` + PAM) & real Greetd reboot | **NOT TESTED** | Native compilation and mock install/restore passed; live session lock/unlock and rebooting into `greetd.service` were not executed. |
+| USB audio soft-mixer (`51-usb-soft-mixer.conf`) on physical USB headset | **NOT TESTED** | Config format and installer/updater hooks verified; live playback below 50% volume on physical USB DAC (e.g. Fifine A6) not tested in this audit. |
+| Project uninstall | **NOT TESTED / N/A** | No dedicated `uninstall.sh` exists. Recovery relies on `~/.config-backup-*`, release-tag rollback (`git checkout --detach <tag> && ./update.sh --no-pull`), and `sudo ~/.config/ascii-lock/install-login.sh --restore`. |
+| Remote GitHub Actions CI run | **NOT TESTED** | Full CI workflow was executed locally and passed, but remote Ubuntu runner execution has not yet run on the uncommitted working tree. |
 
 ---
 
-## 5. Manual Actions Required
+## 2. Executed Verification Summary (Local Run on 2026-12-14)
 
-1. **Review all local diffs** (`git diff`) and new files (`RELEASE_NOTES.md`, `RELEASE_READINESS.md`, `tests/test_install_mock.sh`).
-2. **Verify or replace `config/rofi/images/` media** (especially `anime.jpg`, `anime-rofi.jpg`, `user.jpeg`) if strict media-license provenance is required before public distribution.
-3. **Commit and push** the hardening changes to `main` and verify that GitHub Actions CI passes on `ubuntu-latest`.
-4. **Optionally run a clean Arch/CachyOS VM install** and live Wayland `ascii-lock` (`Mod + Alt + L`) smoke test.
-5. **Create and push the annotated tag `v0.1.0-alpha.1`**, confirm the tag CI run is green, and publish the GitHub Pre-Release using `RELEASE_NOTES.md`.
+All commands exited `0`:
+- `tests/test_debug_report_redaction.py` — **20/20 PASS**
+- `tests/test_gpu_handles.py` — **8/8 OK**
+- `tests/test_gpu_power_lifecycle.py` — **13/13 OK**
+- `tests/test_gpu_detect_and_daemon.py` — **9/9 OK**
+- `tests/test_battery_ctl.py` — **7/7 OK**
+- `tests/test_backlight_ctl.py` — **9/9 OK**
+- `tests/test_ascii_core_clipping.c` (ASan + UBSan) — **14/14 PASS**
+- `bash config/ascii-lock/build.sh` — **OK** (`ascii_core.so` & `ascii-lock` executable, no untracked files left)
+- `telegram-prefer-webkit41.c` build — **OK**
+- `tests/test_update_ascii_lock_marker.sh` — **3/3 PASS**
+- `tests/test_update_theme_backup.sh` — **1/1 PASS**
+- `tests/test_install_mock.sh` — **8/8 PASS**
+- `tests/test_install_login_restore.sh` — **7/7 PASS**
+- `tests/test_gpu_power_state_mock.sh` — **5/5 PASS**
+- `tests/test_swaync_lifecycle.sh` — **4/4 PASS**
+- `bash -n` (all shell scripts), `python3 -m py_compile` (all `.py`), `shellcheck` (16 scripts), `git diff --check`, host `niri validate` — **OK**
 
 ---
 
-## 6. Git Status
+## 3. Release Metadata Audit
 
-- **Current branch:** `main` (tracking `origin/main`)
-- **Current HEAD commit:** `feb7c51` (`chore: finalize alpha release preparation`)
-- **Working tree clean:** **No** (uncommitted hardening changes present, as required by rules — no commit, push, or tag was performed)
-- **Modified files:**
-  - `.github/workflows/ci.yml`
-  - `CHANGELOG.md`
-  - `KNOWN_ISSUES.md`
-  - `README.md`
-  - `THIRD_PARTY_NOTICES.md`
-  - `config/ascii-lock/install-login.sh`
-  - `install.sh`
-  - `telegram-prefer-webkit41.c`
-  - `update.sh`
-- **Untracked files:**
-  - `RELEASE_NOTES.md`
-  - `RELEASE_READINESS.md`
-  - `tests/test_install_mock.sh`
+- **Version:** Consistent across `README.md`, `CHANGELOG.md`, and `KNOWN_ISSUES.md` (`0.1.0-alpha.1` / `v0.1.0-alpha.1`).
+- **License:** `LICENSE` (`GNU GPL-3.0-only`), `README.md`, and `THIRD_PARTY_NOTICES.md` agree on `GPL-3.0-only`.
+- **CI (`.github/workflows/ci.yml`):** Triggers on `push` to `main`, `push` of `v*` tags, and `pull_request` to `main`. Runs all Python, C (ASan/UBSan + native build), updater, installer, Greetd, GPU power-state, SwayNC, syntax, and ShellCheck checks without error masking.
+- **Recovery Instructions:** Documented consistently in `README.md`, `KNOWN_ISSUES.md`, `install.sh`, `update.sh`, and `install-login.sh` (`~/.config-backup-*`, `git checkout --detach <tag> && ./update.sh --no-pull`, `sudo ~/.config/ascii-lock/install-login.sh --restore` / `--restore-dm <unit|none>`).
+
+---
+
+## 4. Blocking Items Before Publishing `v0.1.0-alpha.1`
+
+1. **Media cleanup completed:** Unreferenced `anime.pnm`, `background.pnm`, `background1.pnm` and unverified `anime.jpg` were removed; `anime-rofi.jpg` was replaced with an original procedural geometric banner. Remaining 16 upstream `adi1090x/rofi` stock images are noted in `THIRD_PARTY_NOTICES.md`.
+2. **Commit & verify remote CI:** Commit the audited local changes to `main`, push, and confirm `.github/workflows/ci.yml` passes on GitHub Actions.
+3. **Create tag `v0.1.0-alpha.1` & publish Pre-Release:** Only after CI is green on `main`, create and push tag `v0.1.0-alpha.1` so the `README.md` Quick Install command (`git clone --branch v0.1.0-alpha.1 ...`) resolves cleanly.
+4. *(Recommended before or immediately after Alpha tag)* **Live hardware smoke-test on ASUS TUF A15 & USB headset:** Verify SwayNC GPU binding, dGPU sleep, backlight, and USB audio `< 50%` volume on real hardware and update `KNOWN_ISSUES.md` with observed results.

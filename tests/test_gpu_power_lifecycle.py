@@ -280,8 +280,13 @@ class TestGpuPowerLifecycle(unittest.TestCase):
 
     def test_13_runtime_suspended_and_asus_acpi_disabled_distinct(self) -> None:
         ms = MockSystem(self.root, igpu="amd", with_nvidia=True, runtime_status="suspended")
+        nv_proc = self.root / "proc/driver/nvidia/gpus/0000:01:00.0"
+        nv_proc.mkdir(parents=True)
+        (nv_proc / "power").write_text("Runtime D3 status:          Enabled (fine-grained)\nVideo Memory:               Active\n")
         snap_d3 = fsm.inspect_dgpu_state(sysroot=str(self.root), cmd_runner=ms.cmd_runner)
         self.assertEqual(snap_d3.state, fsm.GpuPowerState.RUNTIME_SUSPENDED)
+        self.assertEqual(snap_d3.nvidia_rtd3_status, "Enabled (fine-grained)")
+        self.assertEqual(snap_d3.nvidia_vram_status, "Active")
 
         # ASUS ACPI dgpu_disable=1
         ms.remove_nvidia_pci()

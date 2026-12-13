@@ -61,7 +61,7 @@ Opens automatically on first login (can be toggled off or reopened anytime via `
 ### Native C ASCII Lockscreen (`ascii-lock`)
 - Written in pure C (`wayland-client`, `ext-session-lock-v1`, `wlr-layer-shell`, `wlr-screencopy`, OpenMP).
 - `~5 ms` cold start, live screen crystallization into ASCII, custom video/procedural loop, and 240 FPS particle shatter on unlock (`Mod + Alt + L`).
-- **Experimental / Disabled in Alpha (`0.1.0-alpha.1`):** System login manager replacement via Greetd (`install-login.sh`) is disabled in Alpha until safe Display Manager backup/restore is implemented. Active-session screen locking works normally.
+- **Experimental / Optional Login Manager (`greetd`):** Replacing the system Display Manager with ASCII Greetd is **not** performed automatically by `install.sh`. Users can opt in manually via *Theme Hub → Lock & Login* or `sudo ~/.config/ascii-lock/install-login.sh` (requires explicit confirmation, saves a one-time state snapshot & backups to `/var/lib/ascii-lock/restore/`, rolls back automatically on install error, and supports `--restore` / `--restore-dm <unit|none>`; changes take effect after reboot). Active-session screen locking (`Mod + Alt + L`) works out of the box.
 
 ### Self-Healing Desktop Safeguards
 - **Display Failsafe (`display-failsafe.py`):** automatically re-enables the built-in display if all connected outputs end up disabled.
@@ -83,7 +83,7 @@ What `install.sh` does:
 2. Optionally installs `eww` (required for the panel) and `mpvpaper` (optional, for video wallpapers) via `paru`/`yay`/`pikaur`.
 3. Runs a **dependency preflight check** — if any required command, Python module, or C build library is missing, the installer aborts **before** creating backups or modifying `~/.config`.
 4. Backs up your existing managed `~/.config/*` directories to a unique `~/.config-backup-<timestamp>-<id>` directory and preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`).
-5. Installs all configs with portable `$HOME` paths, compiles `ascii-lock` and the optional Telegram Wayland WebKit shim, validates the Niri config, and reloads the live session (Greetd Display Manager replacement is disabled in Alpha).
+5. Installs all configs with portable `$HOME` paths, compiles `ascii-lock` and the optional Telegram Wayland WebKit shim, validates the Niri config (with transactional rollback on failure), and reloads the live session (`install.sh` never replaces your system Display Manager automatically; experimental Greetd setup is opt-in via `install-login.sh`).
 
 After installation, **reboot** (or log out and select the **Niri** session).
 

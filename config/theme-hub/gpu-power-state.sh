@@ -246,11 +246,21 @@ sleep_gpu() {
   stop_powerd
 
   if any_nv_module; then
-    pids="$(gpu_holders)"
+    local hrc=0
+    pids="$(gpu_holders)" || hrc=$?
+    if (( hrc != 0 )); then
+      log "проверка процессов-держателей dGPU неполная (код $hrc) — отключать карту небезопасно, отмена"
+      return 1
+    fi
     if [[ -n "$pids" ]]; then
       # shellcheck disable=SC2086
       free_known_holders $pids
-      pids="$(gpu_holders)"
+      hrc=0
+      pids="$(gpu_holders)" || hrc=$?
+      if (( hrc != 0 )); then
+        log "повторная проверка процессов-держателей dGPU неполная (код $hrc) — отмена"
+        return 1
+      fi
     fi
     if [[ -n "$pids" ]]; then
       # shellcheck disable=SC2086
@@ -403,8 +413,11 @@ do_status() {
   else
     echo "модуль загружаем:  НЕТ — ядро $(uname -r) обновлено без перезагрузки, нужен ребут"
   fi
-  pids="$(gpu_holders)"
-  if [[ -n "$pids" ]]; then
+  local hrc=0
+  pids="$(gpu_holders)" || hrc=$?
+  if (( hrc != 0 )); then
+    echo "держат dGPU:       проверка неполная (код $hrc — недостаточно прав или ошибка gpu_handles/fuser)"
+  elif [[ -n "$pids" ]]; then
     # shellcheck disable=SC2086
     echo "держат dGPU:       $(describe_holders $pids)"
   else
@@ -425,4 +438,3 @@ case "${1:-auto}" in
   sleep)  acquire_lock; sleep_gpu ;;
   *) echo "usage: $0 [auto|wake|sleep|status]" >&2; exit 2 ;;
 esac
-exit 0

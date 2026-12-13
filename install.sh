@@ -8,6 +8,38 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_DIR="$HOME/.config-backup-$(date '+%Y%m%d-%H%M%S')-$$"
 KEEP_TMP=""
 BACKUP_CREATED=0
+ROLLED_BACK=0
+MODIFIED_CONFIG_DIRS=()
+
+rollback_installed_configs() {
+  local reason="${1:-unknown error}"
+  (( ROLLED_BACK == 1 )) && return 0
+  ROLLED_BACK=1
+  echo "" >&2
+  echo "ERROR: $reason" >&2
+  if (( BACKUP_CREATED == 0 )) || [[ "${#MODIFIED_CONFIG_DIRS[@]}" -eq 0 ]]; then
+    echo "No ~/.config directories were modified." >&2
+    return 0
+  fi
+  echo "Rolling back modified ~/.config directories..." >&2
+  local d restored=() removed=()
+  for d in "${MODIFIED_CONFIG_DIRS[@]}"; do
+    if [[ -e "$BACKUP_DIR/$d" || -L "$BACKUP_DIR/$d" ]]; then
+      rm -rf "$HOME/.config/$d"
+      cp -a "$BACKUP_DIR/$d" "$HOME/.config/$d"
+      restored+=("$HOME/.config/$d")
+    else
+      rm -rf "$HOME/.config/$d"
+      removed+=("$HOME/.config/$d")
+    fi
+  done
+  if [[ "${#restored[@]}" -gt 0 ]]; then
+    echo "Restored from $BACKUP_DIR: ${restored[*]}" >&2
+  fi
+  if [[ "${#removed[@]}" -gt 0 ]]; then
+    echo "Removed newly created incomplete directories (no prior config existed): ${removed[*]}" >&2
+  fi
+}
 
 # shellcheck disable=SC2329  # invoked indirectly via trap
 cleanup_install() {
@@ -15,11 +47,8 @@ cleanup_install() {
   if [[ -n "${KEEP_TMP:-}" && -d "$KEEP_TMP" ]]; then
     rm -rf "$KEEP_TMP"
   fi
-  if [[ "$rc" -ne 0 && "$BACKUP_CREATED" -eq 1 && -d "$BACKUP_DIR" ]]; then
-    echo "" >&2
-    echo "ERROR: Installation interrupted or failed (exit code $rc)." >&2
-    echo "Your previous ~/.config directories were backed up to: $BACKUP_DIR" >&2
-    echo "To restore them manually, run: cp -a \"$BACKUP_DIR\"/. \"$HOME/.config/\"" >&2
+  if [[ "$rc" -ne 0 && "$BACKUP_CREATED" -eq 1 && "$ROLLED_BACK" -eq 0 ]]; then
+    rollback_installed_configs "Installation interrupted or failed (exit code $rc)"
   fi
 }
 trap cleanup_install EXIT
@@ -223,6 +252,7 @@ for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
         cp -a "$HOME/.config/theme-hub/themes/99-wallpaper.json" "$KEEP_TMP/themes/" || true
       fi
     fi
+    MODIFIED_CONFIG_DIRS+=("$d")
     rm -rf "$HOME/.config/$d"
     cp -a "$REPO_DIR/config/$d" "$HOME/.config/$d"
     if [[ -n "$KEEP_TMP" ]]; then
@@ -266,6 +296,12 @@ for bin_name in gpu-run xbox360-run vpn-run niri-debug-report; do
   fi
 done
 
+if [[ -f "$REPO_DIR/config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" ]]; then
+  mkdir -p "$HOME/.config/wireplumber/wireplumber.conf.d"
+  install -m 644 "$REPO_DIR/config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" \
+    "$HOME/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf"
+fi
+
 if [[ -f "$REPO_DIR/theme-hub.desktop" ]]; then
   sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/theme-hub.desktop" > "$HOME/.local/share/applications/theme-hub.desktop"
 fi
@@ -290,7 +326,10 @@ if [[ -x "$HOME/.config/ascii-lock/build.sh" ]]; then
 fi
 
 echo "==> [5/6] Applying default theme & validating Niri configuration..."
-python3 "$HOME/.config/theme-hub/apply.py" || true
+if ! python3 "$HOME/.config/theme-hub/apply.py"; then
+  rollback_installed_configs "Theme Hub apply.py failed during installation"
+  exit 1
+fi
 
 if command -v niri >/dev/null 2>&1; then
   val_out="$(niri validate 2>&1 || true)"
@@ -311,8 +350,10 @@ for name in ("config.kdl", "theme.kdl"):
 PY
     fi
     if ! niri validate >/dev/null 2>&1; then
-      echo "WARNING: 'niri validate' reported an issue:"
-      niri validate || true
+      echo "ERROR: 'niri validate' failed even after compatibility fallback:" >&2
+      niri validate >&2 || true
+      rollback_installed_configs "Niri configuration failed validation"
+      exit 1
     else
       echo "Niri config validated (compatibility mode)."
     fi
@@ -321,7 +362,7 @@ PY
   fi
 fi
 
-echo "==> [6/6] Reloading active desktop session & setting up ASCII Greetd login..."
+echo "==> [6/6] Reloading active desktop session..."
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
     _ns=""
@@ -356,9 +397,13 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   setsid -f python3 "$HOME/.config/theme-hub/app.py" --daemon >/dev/null 2>&1 </dev/null
   "$HOME/.config/theme-hub/wallpaper-ctl.sh" restore >/dev/null 2>&1 || true
   setsid -f python3 "$HOME/.config/theme-hub/welcome.py" --autostart >/dev/null 2>&1 </dev/null
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet wireplumber.service 2>/dev/null; then
+    systemctl --user restart wireplumber.service >/dev/null 2>&1 || true
+  fi
 fi
 
-echo "Note: Greetd login integration is experimental and disabled in Alpha (active-session ASCII Lock is enabled)."
+echo "Note: Greetd login integration is experimental and optional (not installed automatically by install.sh; active-session ASCII Lock is enabled)."
+echo "      Optional manual setup with rollback: Theme Hub -> Lock & Login or 'sudo ~/.config/ascii-lock/install-login.sh'."
 
 echo ""
 echo "================= Installation Summary ================="
@@ -383,9 +428,9 @@ else
   printf "  [MISSING] %-16s -> ~/.config/ascii-lock/build.sh\n" "ascii-lock"
 fi
 if systemctl is-enabled greetd.service >/dev/null 2>&1; then
-  printf "  [INFO]    %-16s (existing greetd.service detected; untouched in Alpha)\n" "greetd login"
+  printf "  [INFO]    %-16s (existing greetd.service detected; untouched by install.sh)\n" "greetd login"
 else
-  printf "  [INFO]    %-16s (experimental; disabled in Alpha)\n" "greetd login"
+  printf "  [INFO]    %-16s (experimental/optional; manual setup via install-login.sh)\n" "greetd login"
 fi
 _groups=" $(id -nG "$USER" 2>/dev/null || true) "
 if [[ "$_groups" == *" input "* ]]; then

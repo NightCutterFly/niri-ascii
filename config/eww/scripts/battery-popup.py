@@ -66,10 +66,20 @@ def read_text(path, default=""):
 
 
 def find_battery():
-    for b in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+    bats = []
+    for b in sorted(glob.glob("/sys/class/power_supply/*")):
+        if not os.path.isdir(b):
+            continue
+        if read_text(f"{b}/type") != "Battery":
+            continue
+        if read_text(f"{b}/scope").lower() == "device":
+            continue
         if os.path.isfile(b + "/capacity") and os.path.isfile(b + "/status"):
+            bats.append(b)
+    for b in bats:
+        if os.path.exists(f"{b}/charge_control_end_threshold"):
             return b
-    return None
+    return bats[0] if bats else None
 
 
 def find_dgpu():
@@ -309,26 +319,13 @@ def main():
 
     if cmd == "limit" and len(sys.argv) >= 3:
         lim = sys.argv[2]
-        if not lim.isdigit() or not (20 <= int(lim) <= 100):
-            sys.exit(1)
-        ok = False
-        if shutil.which("asusctl"):
-            rc, out, err = run(["asusctl", "battery", "limit", lim], timeout=4)
-            ok = (rc == 0)
-            if not ok:
-                notify(f"Ошибка asusctl: {err or out}")
-        else:
-            bat = find_battery()
-            path = f"{bat}/charge_control_end_threshold" if bat else ""
-            if path and os.access(path, os.W_OK):
-                try:
-                    with open(path, "w") as f:
-                        f.write(lim + "\n")
-                    ok = True
-                except OSError as exc:
-                    notify(f"Не удалось записать лимит: {exc}")
-        if ok:
-            notify(f"Лимит зарядки установлен: {lim}%")
+        sys.path.insert(0, os.path.expanduser("~/.config/theme-hub"))
+        import battery_ctl as _bctl
+        res = _bctl.set_charge_threshold(
+            lim,
+            asusctl_runner=_bctl.default_asusctl_runner if shutil.which("asusctl") else None,
+        )
+        notify(res.message)
         push_eww(build_state())
         return
 

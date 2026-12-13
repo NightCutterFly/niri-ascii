@@ -1725,7 +1725,7 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
             dst = HOME / "niri-ascii-dotfiles"
             cnt, out_p = repo_builder.build_github_repo(dst)
             win.show_toast(f"Репозиторий собран ({cnt} файлов): {out_p}")
-            sp.spawn_bg(["xdg-open", str(out_p)])
+            sp.open_directory(out_p)
 
         gh_btn.connect("clicked", _on_build_gh)
         gh_row.add_suffix(gh_btn)
@@ -2035,10 +2035,7 @@ def build_capture_page(win) -> Adw.PreferencesPage:
     dir_row = Adw.EntryRow(title="Папка сохранения скриншотов")
     dir_row.set_text(str(cst.get("shot_dir", "~/Pictures/Screenshots")))
     open_sdir = Gtk.Button(label="Открыть", valign=Gtk.Align.CENTER)
-    open_sdir.connect("clicked", lambda *_: (
-        Path(os.path.expanduser(dir_row.get_text().strip() or "~/Pictures/Screenshots")).mkdir(parents=True, exist_ok=True),
-        sp.spawn_bg(["xdg-open", os.path.expanduser(dir_row.get_text().strip() or "~/Pictures/Screenshots")]),
-    ))
+    open_sdir.connect("clicked", lambda *_: sp.open_directory(dir_row.get_text().strip() or "~/Pictures/Screenshots"))
     save_sdir = Gtk.Button(label="Применить", valign=Gtk.Align.CENTER)
     save_sdir.connect("clicked", lambda *_: (
         cst.__setitem__("shot_dir", dir_row.get_text().strip() or "~/Pictures/Screenshots"),
@@ -2110,10 +2107,7 @@ def build_capture_page(win) -> Adw.PreferencesPage:
     vdir_row = Adw.EntryRow(title="Папка сохранения видеозаписей")
     vdir_row.set_text(str(cst.get("video_dir", "~/Видео/Screencasts")))
     open_vdir = Gtk.Button(label="Открыть", valign=Gtk.Align.CENTER)
-    open_vdir.connect("clicked", lambda *_: (
-        Path(os.path.expanduser(vdir_row.get_text().strip() or "~/Видео/Screencasts")).mkdir(parents=True, exist_ok=True),
-        sp.spawn_bg(["xdg-open", os.path.expanduser(vdir_row.get_text().strip() or "~/Видео/Screencasts")]),
-    ))
+    open_vdir.connect("clicked", lambda *_: sp.open_directory(vdir_row.get_text().strip() or "~/Видео/Screencasts"))
     pick_vdir = Gtk.Button(label="Выбрать…", valign=Gtk.Align.CENTER)
     pick_vdir.connect("clicked", lambda *_: _pick_folder_into("Выберите папку для видеозаписей", vdir_row, "video_dir", "Папка видеозаписей обновлена"))
     vdir_row.connect("changed", lambda r: (cst.__setitem__("video_dir", r.get_text().strip()), _save_capture_state(cst)))
@@ -2518,8 +2512,7 @@ def build_wallpapers_page(win) -> Adw.PreferencesPage:
 
     def _on_open_wp_dir(*_):
         folder = Path(os.path.expanduser(str(wst.get("folder") or _default_wp_folder())))
-        folder.mkdir(parents=True, exist_ok=True)
-        sp.spawn_bg(["xdg-open", str(folder)])
+        sp.open_directory(folder)
 
     pick_dir_btn.connect("clicked", _on_pick_folder)
     pick_file_btn.connect("clicked", _on_pick_file)

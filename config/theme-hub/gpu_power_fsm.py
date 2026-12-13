@@ -55,10 +55,13 @@ class GpuPowerSnapshot:
     igpu_bdf: str = ""
     runtime_status: str = ""
     runtime_control: str = ""
+    nvidia_rtd3_status: str = ""
+    nvidia_vram_status: str = ""
     loaded_modules: list[str] = field(default_factory=list)
     driver_loadable: bool = False
     holders: list[dict] = field(default_factory=list)
     holders_complete: bool = True
+    holders_unreadable: int = 0
     audio_busy: bool = False
     asus_dgpu_disable: int | None = None
     asusctl_available: bool = False
@@ -74,6 +77,8 @@ class GpuPowerSnapshot:
             "igpu_bdf": self.igpu_bdf,
             "runtime_status": self.runtime_status,
             "runtime_control": self.runtime_control,
+            "nvidia_rtd3_status": self.nvidia_rtd3_status,
+            "nvidia_vram_status": self.nvidia_vram_status,
             "loaded_modules": self.loaded_modules,
             "driver_loadable": self.driver_loadable,
             "holders": self.holders,
@@ -209,6 +214,21 @@ def _loaded_nv_modules(sysroot: str = "") -> list[str]:
     return loaded
 
 
+def _read_nvidia_proc_power(bdf: str, sysroot: str = "") -> tuple[str, str]:
+    """Читает Runtime D3 status и Video Memory из /proc/driver/nvidia/gpus/<bdf>/power."""
+    txt = _read_txt(Path(f"{sysroot}/proc/driver/nvidia/gpus/{bdf}/power"))
+    rtd3, vram = "", ""
+    for line in txt.splitlines():
+        if ":" not in line:
+            continue
+        k, v = [x.strip() for x in line.split(":", 1)]
+        if k.lower() == "runtime d3 status":
+            rtd3 = v
+        elif k.lower() == "video memory":
+            vram = v
+    return rtd3, vram
+
+
 def detect_asus_dgpu_disable(sysroot: str = "") -> tuple[int | None, bool]:
     """Проверяет ASUS ACPI dgpu_disable (отдельный режим, требующий перезагрузки)."""
     p = Path(f"{sysroot}/sys/devices/platform/asus-nb-wmi/dgpu_disable")
@@ -258,6 +278,7 @@ def inspect_dgpu_state(
     pci_dev = Path(f"{sysroot}/sys/bus/pci/devices/{nv_bdf}")
     snap.runtime_status = _read_txt(pci_dev / "power" / "runtime_status")
     snap.runtime_control = _read_txt(pci_dev / "power" / "control")
+    snap.nvidia_rtd3_status, snap.nvidia_vram_status = _read_nvidia_proc_power(nv_bdf, sysroot=sysroot)
 
     if not loaded_mods:
         snap.state = GpuPowerState.DRIVER_DETACHED
@@ -274,6 +295,7 @@ def inspect_dgpu_state(
     audio_busy, audio_holders = _check_pci_audio_busy(nv_funcs, sysroot=sysroot, proc_root=proc_root)
     snap.holders = [h.to_dict() for h in hres.holders]
     snap.holders_complete = hres.complete
+    snap.holders_unreadable = hres.unreadable_pids
     snap.audio_busy = audio_busy
     snap.errors = list(hres.errors)
     if audio_holders:

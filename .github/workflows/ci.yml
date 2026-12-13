@@ -23,11 +23,14 @@ jobs:
       - name: Check repository whitespace & diff hygiene
         run: git diff --check
 
-      - name: Run niri-debug-report redaction & GPU handles/power FSM tests
+      - name: Run Python regression tests (redaction, GPU, battery, backlight)
         run: |
           python3 tests/test_debug_report_redaction.py
           python3 tests/test_gpu_handles.py
           python3 tests/test_gpu_power_lifecycle.py
+          python3 tests/test_gpu_detect_and_daemon.py
+          python3 tests/test_battery_ctl.py
+          python3 tests/test_backlight_ctl.py
 
       - name: Build and run ascii_core clipping tests (ASan + UBSan)
         run: |
@@ -51,10 +54,11 @@ jobs:
           bash tests/test_update_ascii_lock_marker.sh
           bash tests/test_update_theme_backup.sh
 
-      - name: Run installer, Greetd & SwayNC mock tests
+      - name: Run installer, Greetd, GPU power-state & SwayNC mock tests
         run: |
           bash tests/test_install_mock.sh
           bash tests/test_install_login_restore.sh
+          bash tests/test_gpu_power_state_mock.sh
           bash tests/test_swaync_lifecycle.sh
 
       - name: Check shell script syntax (bash -n)
@@ -81,6 +85,7 @@ jobs:
             config/theme-hub/gpu-policy-helper.sh \
             tests/test_install_mock.sh \
             tests/test_install_login_restore.sh \
+            tests/test_gpu_power_state_mock.sh \
             tests/test_swaync_lifecycle.sh \
             tests/test_update_ascii_lock_marker.sh \
             tests/test_update_theme_backup.sh

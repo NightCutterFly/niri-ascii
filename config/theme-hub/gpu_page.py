@@ -27,7 +27,6 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 import i18n
 import gpu_detect
-import gpu_handles
 import gpu_power_fsm
 import system_pages as sp
 
@@ -160,6 +159,8 @@ def _read_gpu_telemetry() -> dict:
         "holders_errors": [],
         "fsm_state": "Available",
         "runtime_status": "",
+        "nvidia_rtd3_status": "",
+        "nvidia_vram_status": "",
         "asus_dgpu_disable": None,
         "asusctl_available": False,
     }
@@ -206,20 +207,20 @@ def _read_gpu_telemetry() -> dict:
                 info["vram_used"] = _flt(parts[10])
                 info["vram_total"] = _flt(parts[11])
 
-    # Единый механизм обнаружения процессов-держателей (PCI BDF + DRM card*/renderD* + /dev/nvidia*)
-    hres = gpu_handles.find_gpu_holders(vendor="nvidia")
+    # Единый снимок состояния FSM + процессов-держателей (PCI BDF + DRM + NVIDIA + PCI audio)
+    fsm_snap = gpu_power_fsm.inspect_dgpu_state(use_fuser=True)
     info["holders"] = [
-        f"{h.comm} ({h.pid})" + (" [root]" if h.uid == 0 else "")
-        for h in hres.holders
+        f"{h['comm']} ({h['pid']})" + (" [root]" if h.get("uid") == 0 else "")
+        for h in fsm_snap.holders
     ]
-    info["holders_complete"] = hres.complete
-    info["holders_status"] = hres.status
-    info["holders_unreadable"] = hres.unreadable_pids
-    info["holders_errors"] = hres.errors
-
-    fsm_snap = gpu_power_fsm.inspect_dgpu_state(use_fuser=False)
+    info["holders_complete"] = fsm_snap.holders_complete
+    info["holders_status"] = fsm_snap.state.value
+    info["holders_unreadable"] = fsm_snap.holders_unreadable
+    info["holders_errors"] = fsm_snap.errors
     info["fsm_state"] = fsm_snap.state.value
     info["runtime_status"] = fsm_snap.runtime_status
+    info["nvidia_rtd3_status"] = fsm_snap.nvidia_rtd3_status
+    info["nvidia_vram_status"] = fsm_snap.nvidia_vram_status
     info["asus_dgpu_disable"] = fsm_snap.asus_dgpu_disable
     info["asusctl_available"] = fsm_snap.asusctl_available
 
@@ -539,6 +540,41 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
     sleep_row.add_suffix(sleep_btn)
     pwr_group.add(sleep_row)
 
+    asus_val, has_asusctl = gpu_power_fsm.detect_asus_dgpu_disable()
+    if asus_val is not None or has_asusctl:
+        asus_row = Adw.ActionRow(
+            title="ASUS ACPI dgpu_disable (требует перезагрузки)",
+            subtitle=(
+                f"Текущее состояние: {'отключена (1)' if asus_val == 1 else 'включена (0)' if asus_val == 0 else 'неизвестно'} · "
+                "Отдельный ACPI-режим (НЕ горячее переключение; применяется только после ребута)"
+            ),
+        )
+        asus_row.set_use_markup(False)
+        if has_asusctl:
+            target_val = "0" if asus_val == 1 else "1"
+            asus_btn = Gtk.Button(
+                label=("Включить dGPU (ребут)" if target_val == "0" else "Отключить dGPU (ребут)"),
+                valign=Gtk.Align.CENTER,
+            )
+
+            def _on_asus_dgpu(*_, _tv=target_val):
+                win.show_toast(f"Переключаю ASUS ACPI dgpu_disable={_tv} (понадобится перезагрузка)…")
+                def _w():
+                    ok, msg = _pkexec(f"asusctl armoury set dgpu_disable {_tv}")
+                    GLib.idle_add(lambda: (
+                        win.show_toast(
+                            f"ASUS dgpu_disable={_tv} установлен — перезагрузите ПК для применения"
+                            if ok else f"Ошибка asusctl: {msg[:70]}"
+                        ),
+                        _refresh_telemetry(),
+                        False,
+                    )[2])
+                threading.Thread(target=_w, daemon=True).start()
+
+            asus_btn.connect("clicked", _on_asus_dgpu)
+            asus_row.add_suffix(asus_btn)
+        pwr_group.add(asus_row)
+
     # 3. Ограничение TDP (лимит мощности в Ваттах)
     tdp_group = Adw.PreferencesGroup(
         title="Ограничение TDP (лимит мощности dGPU)",
@@ -696,8 +732,11 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
                     tmp_s = f"{t['temp']:.0f}°C" if t["temp"] is not None else "?"
                     ut_s = f"{t['util']:.0f}%" if t["util"] is not None else "?"
                     vr_s = f"{t['vram_used']:.0f}/{t['vram_total']:.0f} МБ" if t["vram_used"] is not None else "?"
+                    rtd3_info = ""
+                    if t.get("nvidia_rtd3_status") or t.get("nvidia_vram_status"):
+                        rtd3_info = f" · RTD3: {t.get('nvidia_rtd3_status') or '?'} / VRAM: {t.get('nvidia_vram_status') or '?'}"
                     gpu_row.set_title(i18n.tr(f"{t['name']}  [{t['fsm_state']}]"))
-                    gpu_row.set_subtitle(i18n.tr(f"Мощность: {draw_s} / {lim_s} · {tmp_s} · {t['pstate']} · Загрузка: {ut_s} · VRAM: {vr_s}"))
+                    gpu_row.set_subtitle(i18n.tr(f"Мощность: {draw_s} / {lim_s} · {tmp_s} · {t['pstate']} · Загрузка: {ut_s} · VRAM: {vr_s}{rtd3_info}"))
                     tdp_spin.set_sensitive(True)
                     apply_tdp_btn.set_sensitive(True)
                 else:

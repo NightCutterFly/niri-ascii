@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Установщик ASCII-экрана входа в систему (greetd + Niri Wayland Greeter)
-# с однократным снимком состояния (state manifest) и идемпотентным откатом.
+# Экспериментальный установщик ASCII-экрана входа в систему (greetd + Niri Wayland Greeter)
+# с предупреждением, подтверждением, однократным снимком состояния (state manifest),
+# автоматическим откатом при ошибке установки и идемпотентным --restore.
 #
 # Использование:
-#   sudo ~/.config/ascii-lock/install-login.sh                    # установить / обновить ASCII Greetd
-#   sudo ~/.config/ascii-lock/install-login.sh --restore          # безопасно вернуть исходный DM и конфиги
-#   sudo ~/.config/ascii-lock/install-login.sh --restore-dm UNIT  # ручной откат (sddm.service / gdm.service / none)
+#   sudo ~/.config/ascii-lock/install-login.sh [--yes]             # установить / обновить ASCII Greetd
+#   sudo ~/.config/ascii-lock/install-login.sh --restore           # безопасно вернуть исходный DM и конфиги
+#   sudo ~/.config/ascii-lock/install-login.sh --restore-dm UNIT   # ручной откат (sddm.service / gdm.service / none)
 set -euo pipefail
 
 RESTORE_DIR="${ASCII_LOGIN_RESTORE_DIR:-/var/lib/ascii-lock/restore}"
@@ -17,6 +18,46 @@ BIN_DIR="${ASCII_LOGIN_BIN_DIR:-/usr/local/bin}"
 SHARE_DIR="${ASCII_LOGIN_SHARE_DIR:-/usr/local/share/ascii-lock}"
 CACHE_DIR="${ASCII_LOGIN_CACHE_DIR:-/var/cache/ascii-lock}"
 KNOWN_DMS=(sddm.service gdm.service lightdm.service ly.service ly@tty1.service ly@tty2.service lxdm.service greetd.service)
+
+ASSUME_YES=0
+ACTION="install"
+RESTORE_DM_ARG=""
+
+usage() {
+  cat <<EOF
+Использование:
+  sudo $0 [--yes]                  Установить / обновить экспериментальный ASCII Greetd
+  sudo $0 --restore                Восстановить исходный Display Manager и конфиги из снимка
+  sudo $0 --restore-dm <unit|none> Явно переключить Display Manager (sddm.service, gdm.service, lightdm.service, ly.service, none)
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --yes|-y)
+      ASSUME_YES=1
+      shift
+      ;;
+    --restore|--restore-sddm)
+      ACTION="restore"
+      shift
+      ;;
+    --restore-dm)
+      ACTION="restore-dm"
+      RESTORE_DM_ARG="${2:-}"
+      shift 2 || { echo "Ошибка: укажите юнит после --restore-dm" >&2; exit 2; }
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Неизвестный аргумент: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
 
 if [[ "${ASCII_LOGIN_TEST_MODE:-0}" != "1" && "${EUID:-$(id -u)}" -ne 0 ]]; then
   echo "Запустите скрипт с sudo:" >&2
@@ -70,15 +111,8 @@ do_restore_dm_explicit() {
   fi
 }
 
-do_restore() {
-  if [[ ! -f "$MANIFEST" ]]; then
-    echo "Ошибка: снимок исходного состояния ($MANIFEST) не найден." >&2
-    echo "Скрипт не включает sddm.service вслепую, чтобы не сломать GDM/LightDM/Ly/TTY/Greetd." >&2
-    echo "Для ручного выбора Display Manager выполните:" >&2
-    echo "  sudo $0 --restore-dm <sddm.service|gdm.service|lightdm.service|ly.service|none>" >&2
-    exit 1
-  fi
-
+restore_from_manifest() {
+  local cleanup_manifest="${1:-1}"
   # shellcheck disable=SC1090
   source "$MANIFEST"
 
@@ -121,24 +155,95 @@ do_restore() {
     fi
   fi
 
-  rm -rf "$RESTORE_DIR"
+  if [[ "$cleanup_manifest" == "1" ]]; then
+    rm -rf "$RESTORE_DIR"
+  fi
+}
+
+do_restore() {
+  if [[ ! -f "$MANIFEST" ]]; then
+    echo "Ошибка: снимок исходного состояния ($MANIFEST) не найден." >&2
+    echo "Скрипт не включает sddm.service вслепую, чтобы не сломать GDM/LightDM/Ly/TTY/Greetd." >&2
+    echo "Для ручного выбора Display Manager выполните:" >&2
+    echo "  sudo $0 --restore-dm <sddm.service|gdm.service|lightdm.service|ly.service|none>" >&2
+    exit 1
+  fi
+
+  restore_from_manifest 1
   echo "[ok] Восстановление завершено (применится при следующей перезагрузке)."
   exit 0
 }
 
-case "${1:-}" in
-  --restore|--restore-sddm)
+case "$ACTION" in
+  restore)
     do_restore
     ;;
-  --restore-dm)
-    do_restore_dm_explicit "${2:-}"
+  restore-dm)
+    do_restore_dm_explicit "$RESTORE_DM_ARG"
     exit 0
     ;;
 esac
 
+detect_active_dms() {
+  local dm
+  local active=()
+  for dm in "${KNOWN_DMS[@]}"; do
+    if systemctl is-enabled "$dm" >/dev/null 2>&1; then
+      active+=("$dm")
+    fi
+  done
+  if (( ${#active[@]} == 0 )); then
+    echo "none (TTY)"
+  else
+    echo "${active[*]}"
+  fi
+}
+
+CURRENT_DM_DESC="$(detect_active_dms)"
+echo "================================================================="
+echo "  [ЭКСПЕРИМЕНТАЛЬНО] Установка системного экрана входа ASCII Greetd"
+echo "================================================================="
+echo "  Текущий Display Manager : $CURRENT_DM_DESC"
+echo "  Будут изменены конфиги  : $ETC_GREETD/{config.toml,niri-greeter.kdl}"
+echo "                            $POLKIT_DIR/50-greeter-power.rules"
+echo "                            $BIN_DIR/{ascii-lock,niri-greeter-session,niri-quiet-session}"
+echo "  Системная служба        : greetd.service (текущий DM будет отключён)"
+echo "  Снимок для отката       : $RESTORE_DIR"
+echo "  Команда отката          : sudo ~/.config/ascii-lock/install-login.sh --restore"
+echo "  Изменения вступят в силу после перезагрузки."
+echo "================================================================="
+
+if [[ "$ASSUME_YES" -ne 1 ]]; then
+  read -r -p "Продолжить установку экспериментального ASCII Greetd? [y/N]: " _ans || _ans="n"
+  if [[ ! "$_ans" =~ ^[Yy]$ ]]; then
+    echo "Отменено пользователем. Системный Display Manager не изменялся."
+    exit 0
+  fi
+fi
+
 TARGET_USER="${SUDO_USER:-$(awk -F: '$3>=1000 && $3<60000 {print $1; exit}' /etc/passwd)}"
 USER_HOME="${ASCII_LOGIN_USER_HOME:-$(getent passwd "$TARGET_USER" | cut -d: -f6)}"
 SRC_DIR="$USER_HOME/.config/ascii-lock"
+
+SNAPSHOT_CREATED_THIS_RUN=0
+CHANGES_STARTED=0
+INSTALL_COMMITTED=0
+
+on_install_exit() {
+  local rc=$?
+  if (( rc != 0 && INSTALL_COMMITTED == 0 )); then
+    if (( CHANGES_STARTED == 1 )) && [[ -f "$MANIFEST" ]]; then
+      echo "" >&2
+      echo "Ошибка во время установки ASCII Greetd (код $rc) — выполняю автоматический откат..." >&2
+      set +e
+      restore_from_manifest "$SNAPSHOT_CREATED_THIS_RUN"
+      echo "Откат завершён. Исходный Display Manager восстановлен." >&2
+    elif (( SNAPSHOT_CREATED_THIS_RUN == 1 )); then
+      rm -rf "$RESTORE_DIR" 2>/dev/null || true
+    fi
+  fi
+}
+trap on_install_exit EXIT
 
 snapshot_if_needed() {
   if [[ -f "$MANIFEST" ]]; then
@@ -204,6 +309,7 @@ GREETER_EXISTED=${greeter_existed}
 GREETER_ADDED_VIDEO=${added_video}
 GREETER_ADDED_RENDER=${added_render}
 EOF
+  SNAPSHOT_CREATED_THIS_RUN=1
   echo "==> Сохранён снимок исходного Display Manager ($MANIFEST)."
 }
 
@@ -222,12 +328,15 @@ if [[ ! -s "$SRC_DIR/ascii-lock" || ! -x "$SRC_DIR/ascii-lock" ]]; then
   echo "Ошибка: $SRC_DIR/ascii-lock не собран или не исполняем." >&2
   exit 1
 fi
+CHANGES_STARTED=1
 install -m 0755 "$SRC_DIR/ascii-lock" "$BIN_DIR/ascii-lock"
 
 echo "==> 3/5 Синхронизация кэша анимаций и темы в $CACHE_DIR..."
 if [[ "${ASCII_LOGIN_TEST_MODE:-0}" != "1" ]]; then
   install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_USER" "$CACHE_DIR"
-  su - "$TARGET_USER" -c "python3 '$SRC_DIR/converter.py' --sync-greeter" || true
+  if ! su - "$TARGET_USER" -c "python3 '$SRC_DIR/converter.py' --sync-greeter"; then
+    echo "Предупреждение: не удалось синхронизировать кэш анимаций для greeter (экран входа будет использовать встроенный fallback)." >&2
+  fi
   chmod 0755 "$CACHE_DIR"
   chmod 0644 "$CACHE_DIR"/* 2>/dev/null || true
 fi
@@ -334,12 +443,15 @@ rm -f /dev/shm/ascii-login-handoff.bin /dev/shm/ascii-login-handoff.bin.tmp 2>/d
 for dm in "${KNOWN_DMS[@]}"; do
   [[ "$dm" == "greetd.service" ]] && continue
   if systemctl is-enabled "$dm" >/dev/null 2>&1; then
-    systemctl disable "$dm" 2>/dev/null || true
+    systemctl disable "$dm"
   fi
 done
 systemctl enable greetd.service
 
+INSTALL_COMMITTED=1
+
 echo ""
-echo "[ГОТОВО] ASCII-экран входа в Niri успешно установлен и активирован!"
+echo "[ГОТОВО] Экспериментальный ASCII-экран входа в Niri установлен и активирован!"
+echo " - Изменения вступят в силу после перезагрузки."
 echo " - Любые изменения видео, режима «Рандом» и темы в Theme Hub синхронизируются автоматически."
 echo " - Для безопасного отката к исходному Display Manager: sudo ~/.config/ascii-lock/install-login.sh --restore"

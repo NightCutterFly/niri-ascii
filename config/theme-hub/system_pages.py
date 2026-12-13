@@ -81,6 +81,24 @@ def spawn_bg(args: list[str]) -> None:
         pass
 
 
+def open_directory(path: str | Path) -> None:
+    """Открывает папку в GUI файловом менеджере (обходя сбитый xdg-mime на терминал)."""
+    target = Path(os.path.expanduser(str(path)))
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    helper = HOME / ".config" / "niri" / "open-file-manager.sh"
+    if helper.is_file() and os.access(helper, os.X_OK):
+        spawn_bg([str(helper), str(target)])
+        return
+    for fm in ("dolphin", "thunar", "nautilus", "nemo", "pcmanfm-qt", "pcmanfm", "caja", "spacefm"):
+        if shutil.which(fm):
+            spawn_bg([fm, str(target)])
+            return
+    spawn_bg(["xdg-open", str(target)])
+
+
 def atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -697,26 +715,49 @@ def build_power_page(win) -> Adw.PreferencesPage:
     prof_row.connect("notify::selected", _on_prof)
     prof_group.add(prof_row)
 
-    # ASUS battery limit & keyboard backlight
-    if shutil.which("asusctl"):
+    # Динамический лимит заряда батареи (sysfs charge_control_end_threshold для любой BAT0/BAT1/... + asusctl fallback)
+    import battery_ctl as _bctl
+    _cur_thr, _bat_info = _bctl.read_charge_threshold()
+    _has_asusctl = bool(shutil.which("asusctl"))
+    if (_bat_info and _bat_info.supports_threshold) or _has_asusctl:
         lim_opts = ["60", "80", "100"]
-        _, b_info_out, _ = run_cmd(["asusctl", "battery", "info"], timeout=2.0)
-        cur_lim_m = re.search(r"(\d+)\s*%", b_info_out or "")
-        cur_lim = cur_lim_m.group(1) if cur_lim_m else "80"
+        cur_lim = str(_cur_thr) if _cur_thr is not None else ""
+        if not cur_lim and _has_asusctl:
+            _, b_info_out, _ = run_cmd(["asusctl", "battery", "info"], timeout=2.0)
+            cur_lim_m = re.search(r"(\d+)\s*%", b_info_out or "")
+            cur_lim = cur_lim_m.group(1) if cur_lim_m else "80"
+        if cur_lim not in lim_opts:
+            cur_lim = "80"
 
+        bat_tag = _bat_info.name if (_bat_info and _bat_info.supports_threshold) else "ASUS"
         lim_row = Adw.ComboRow(
-            title="Лимит заряда батареи (ASUS)",
+            title=f"Лимит заряда батареи ({bat_tag})",
             subtitle="Бережёт аккумулятор при постоянной работе от сети",
         )
         lim_row.set_model(Gtk.StringList.new([f"{p}%" for p in lim_opts]))
-        if cur_lim in lim_opts:
-            lim_row.set_selected(lim_opts.index(cur_lim))
-        lim_row.connect("notify::selected", lambda r, _: (
-            run_cmd(["asusctl", "battery", "limit", lim_opts[r.get_selected()]], timeout=3.0),
-            win.show_toast(f"Лимит зарядки: {lim_opts[r.get_selected()]}%"),
-        ))
-        prof_group.add(lim_row)
+        lim_row.set_selected(lim_opts.index(cur_lim))
 
+        def _on_bat_limit_changed(r, _pspec):
+            val = int(lim_opts[r.get_selected()])
+            def _priv_write(p: Path, v: int) -> tuple[bool, str]:
+                return run_privileged_script(f"printf '%s\\n' {v} > {shlex.quote(str(p))}", timeout=15.0)
+            res = _bctl.set_charge_threshold(
+                val,
+                privileged_writer=_priv_write,
+                asusctl_runner=_bctl.default_asusctl_runner if _has_asusctl else None,
+            )
+            win.show_toast(res.message)
+
+        lim_row.connect("notify::selected", _on_bat_limit_changed)
+        prof_group.add(lim_row)
+    elif _bat_info is not None:
+        nosup_row = Adw.ActionRow(
+            title=f"Лимит заряда батареи ({_bat_info.name})",
+            subtitle="Ограничение заряда не поддерживается ядром/контроллером для этой батареи",
+        )
+        prof_group.add(nosup_row)
+
+    if _has_asusctl:
         one_row = Adw.ActionRow(
             title="Разовый полный заряд до 100%",
             subtitle="Один раз зарядит до 100% перед поездкой",

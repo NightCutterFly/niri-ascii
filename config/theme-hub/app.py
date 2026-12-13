@@ -1707,14 +1707,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
     def _on_open_layout_overrides(self, _btn):
         lid = self.state.get("layout", "floating-islands")
         ov_dir = engine.ensure_layout_override_scaffold(lid)
-        subprocess.Popen(
-            ["xdg-open", str(ov_dir)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
+        sp.open_directory(ov_dir)
 
     def _on_reapply_layout_overrides(self, _btn):
         self._schedule_apply(immediate=True)
@@ -1736,14 +1729,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _on_open_layouts_dir(self, _btn):
         engine.LAYOUTS_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(
-            ["xdg-open", str(engine.LAYOUTS_DIR)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
+        sp.open_directory(engine.LAYOUTS_DIR)
 
     def _on_delete_theme(self, _btn, tid: str):
         if engine.delete_custom_theme(tid):
@@ -1786,14 +1772,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
     def _on_open_overrides(self, _btn):
         tid = self.state.get("theme", "monochrome")
         ov_dir = engine.ensure_override_scaffold(tid)
-        subprocess.Popen(
-            ["xdg-open", str(ov_dir)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
+        sp.open_directory(ov_dir)
 
     def _sync_color_button(self):
         th = self._themes.get(self.state.get("theme", "monochrome"), {})
@@ -2174,7 +2153,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         manage_group.add(add_row)
 
         self.greetd_row = Adw.ActionRow(
-            title="Экран входа в Niri при включении ПК (greetd)",
+            title="Экран входа при включении ПК (greetd · экспериментально)",
             subtitle="Проверка статуса greetd…",
         )
         self._greetd_restore_btn = Gtk.Button(label="Восстановить DM", valign=Gtk.Align.CENTER)
@@ -2194,9 +2173,9 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _apply_greetd_status(self, greetd_active: bool) -> bool:
         self.greetd_row.set_subtitle(
-            "Активен · при входе в систему анимация рассыпается поверх рабочего стола Niri"
+            "Активен (экспериментально) · при входе анимация рассыпается поверх Niri · доступен откат «Восстановить DM»"
             if greetd_active
-            else "Блокировка активна сразу · нажмите «Включить вход», чтобы безопасно установить Greetd (с откатом)"
+            else "Экспериментально · блокировка сессии работает сразу; замена Display Manager выполняется вручную с откатом (--restore)"
         )
         self._greetd_btn.set_label("Обновить вход" if greetd_active else "Включить вход…")
         self._greetd_btn.set_sensitive(True)
@@ -2362,15 +2341,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _on_open_ascii_video_dir(self, _btn):
         vdir = Path(self._ascii_state.get("video_dir", str(ascii_cfg.default_video_dir()))).expanduser()
-        vdir.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(
-            ["xdg-open", str(vdir)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
+        sp.open_directory(vdir)
 
     def _on_add_ascii_video(self, _btn):
         fd = Gtk.FileDialog(title="Выберите видео, GIF или изображение для ASCII-анимации")
@@ -2433,12 +2404,8 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         self.show_toast("Библиотека ASCII-анимаций обновлена")
         return False
 
-    def _on_install_greetd_clicked(self, _btn):
-        script = ASCII_LOCK_DIR / "install-login.sh"
-        argv = sp.build_terminal_cmd(
-            "Установка ASCII-экрана входа",
-            f"sudo '{script}'; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
-        )
+    def _launch_greetd_terminal(self, title: str, shell_cmd: str):
+        argv = sp.build_terminal_cmd(title, shell_cmd)
         if not argv:
             self.show_toast("Не найден поддерживаемый терминал (kitty/alacritty/foot/ghostty/wezterm/konsole)")
             return
@@ -2451,23 +2418,60 @@ class ThemeHubWindow(Adw.ApplicationWindow):
             start_new_session=True,
         )
 
+    def _on_install_greetd_clicked(self, _btn):
+        script = ASCII_LOCK_DIR / "install-login.sh"
+        dlg = Adw.AlertDialog(
+            heading="Экспериментальная установка ASCII Greetd",
+            body=(
+                "Эта операция заменит текущий системный Display Manager (SDDM/GDM/LightDM/Ly) "
+                "на greetd.service и запишет конфиги в /etc/greetd и /usr/local/bin.\n\n"
+                "Перед изменением скрипт сохранит снимок текущего Display Manager и файлов "
+                "в /var/lib/ascii-lock/restore/ для безопасного отката (--restore). "
+                "Изменения вступят в силу после перезагрузки.\n\n"
+                "Открыть терминал для установки с подтверждением?"
+            ),
+        )
+        dlg.add_response("cancel", "Отмена")
+        dlg.add_response("proceed", "Открыть установку…")
+        dlg.set_response_appearance("proceed", Adw.ResponseAppearance.SUGGESTED)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+
+        def _on_resp(_d, resp):
+            if resp == "proceed":
+                self._launch_greetd_terminal(
+                    "Установка ASCII-экрана входа (экспериментально)",
+                    f"sudo '{script}'; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+                )
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
+
     def _on_restore_greetd_clicked(self, _btn):
         script = ASCII_LOCK_DIR / "install-login.sh"
-        argv = sp.build_terminal_cmd(
-            "Восстановление исходного Display Manager",
-            f"sudo '{script}' --restore; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+        dlg = Adw.AlertDialog(
+            heading="Восстановление исходного Display Manager",
+            body=(
+                "Скрипт отключит greetd.service и вернёт прежний Display Manager и резервные "
+                "копии файлов из /var/lib/ascii-lock/restore/.\n\n"
+                "Изменения вступят в силу после перезагрузки. Продолжить?"
+            ),
         )
-        if not argv:
-            self.show_toast("Не найден поддерживаемый терминал (kitty/alacritty/foot/ghostty/wezterm/konsole)")
-            return
-        subprocess.Popen(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            start_new_session=True,
-        )
+        dlg.add_response("cancel", "Отмена")
+        dlg.add_response("restore", "Восстановить DM")
+        dlg.set_response_appearance("restore", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+
+        def _on_resp(_d, resp):
+            if resp == "restore":
+                self._launch_greetd_terminal(
+                    "Восстановление исходного Display Manager",
+                    f"sudo '{script}' --restore; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+                )
+
+        dlg.connect("response", _on_resp)
+        dlg.present(self)
 
 
 class ThemeHubApp(Adw.Application):

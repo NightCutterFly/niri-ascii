@@ -70,7 +70,7 @@ chmod +x "$MOCK2/gcc"
 
 OUT2="$(printf 'n\n' | HOME="$HOME2" PATH="$MOCK2" WAYLAND_DISPLAY="" /usr/bin/bash "$REPO_ROOT/install.sh" 2>&1)"
 [[ -d "$HOME2/.config/niri" && -d "$HOME2/.config/theme-hub" && -x "$HOME2/.local/bin/niri-debug-report" ]] || { echo "FAIL 2: fresh install missing files"; exit 1; }
-grep -q "Greetd login integration is experimental and disabled in Alpha" <<< "$OUT2" || { echo "FAIL 2: missing Alpha greetd note"; exit 1; }
+grep -q "Greetd login integration is experimental and optional" <<< "$OUT2" || { echo "FAIL 2: missing Alpha greetd note"; exit 1; }
 echo "PASS 2: fresh installation succeeded in isolated HOME"
 
 # 3. Installation over existing config + backup creation + state & 99-wallpaper.json preservation + backup restoration
@@ -123,3 +123,67 @@ TRAP_OUT="$(HOME="$HOME2" bash -c '
 ' 2>&1 || true)"
 grep -q "RECOVERY_DIR=$HOME2/.config-backup-test-recovery" <<< "$TRAP_OUT" || { echo "FAIL 5: recovery trap did not emit backup path"; exit 1; }
 echo "PASS 5: mid-install failure trap cleans temp dir and prints recovery path"
+
+# 6. Invalid Niri config -> automatic transactional rollback of ALL modified configs, unrelated user files untouched
+MOCK6="$TMP_ROOT/mock6"
+HOME6="$TMP_ROOT/home6"
+setup_mock_bin "$MOCK6"
+mkdir -p "$HOME6/.config/niri" "$HOME6/.config/kitty" "$HOME6/.config/unrelated-app"
+echo "ORIG_NIRI_CFG" > "$HOME6/.config/niri/config.kdl"
+echo "ORIG_KITTY_CFG" > "$HOME6/.config/kitty/kitty.conf"
+echo "UNRELATED_USER_FILE" > "$HOME6/.config/unrelated-app/keep.conf"
+cat > "$MOCK6/niri" <<'SH'
+#!/usr/bin/env bash
+echo "fatal syntax error in config.kdl" >&2
+exit 1
+SH
+chmod +x "$MOCK6/niri"
+
+set +e
+OUT6="$(printf 'n\n' | HOME="$HOME6" PATH="$MOCK6" WAYLAND_DISPLAY="" /usr/bin/bash "$REPO_ROOT/install.sh" 2>&1)"
+RC6=$?
+set -e
+[[ "$RC6" -ne 0 ]] || { echo "FAIL 6: expected non-zero exit on invalid niri config"; exit 1; }
+[[ "$(cat "$HOME6/.config/niri/config.kdl")" == "ORIG_NIRI_CFG" ]] || { echo "FAIL 6: niri/config.kdl not rolled back"; exit 1; }
+[[ "$(cat "$HOME6/.config/kitty/kitty.conf")" == "ORIG_KITTY_CFG" ]] || { echo "FAIL 6: kitty/kitty.conf not rolled back"; exit 1; }
+[[ "$(cat "$HOME6/.config/unrelated-app/keep.conf")" == "UNRELATED_USER_FILE" ]] || { echo "FAIL 6: unrelated user file touched"; exit 1; }
+grep -q "Rolling back modified ~/.config directories" <<< "$OUT6" || { echo "FAIL 6: missing rollback message"; exit 1; }
+echo "PASS 6: invalid niri config triggered full transactional rollback and preserved unrelated files"
+
+# 7. apply.py failure -> automatic rollback and non-zero exit
+MOCK7="$TMP_ROOT/mock7"
+HOME7="$TMP_ROOT/home7"
+setup_mock_bin "$MOCK7"
+mkdir -p "$HOME7/.config/niri"
+echo "ORIG_BEFORE_APPLY_FAIL" > "$HOME7/.config/niri/config.kdl"
+cat > "$MOCK7/python3" <<'SH'
+#!/usr/bin/env bash
+if [[ "${1:-}" == *"apply.py" ]]; then
+  echo "simulated apply.py crash" >&2
+  exit 1
+fi
+exit 0
+SH
+chmod +x "$MOCK7/python3"
+
+set +e
+OUT7="$(printf 'n\n' | HOME="$HOME7" PATH="$MOCK7" WAYLAND_DISPLAY="" /usr/bin/bash "$REPO_ROOT/install.sh" 2>&1)"
+RC7=$?
+set -e
+[[ "$RC7" -ne 0 ]] || { echo "FAIL 7: expected non-zero exit on apply.py failure"; exit 1; }
+[[ "$(cat "$HOME7/.config/niri/config.kdl")" == "ORIG_BEFORE_APPLY_FAIL" ]] || { echo "FAIL 7: config.kdl not rolled back on apply.py failure"; exit 1; }
+grep -q "Rolling back modified ~/.config directories" <<< "$OUT7" || { echo "FAIL 7: missing rollback message"; exit 1; }
+echo "PASS 7: apply.py failure triggered full rollback and non-zero exit"
+
+# 8. First-time install (no prior ~/.config/niri) with invalid niri config -> removes newly created incomplete dirs
+HOME8="$TMP_ROOT/home8"
+mkdir -p "$HOME8/.config/unrelated-app"
+echo "KEEP_ME" > "$HOME8/.config/unrelated-app/keep.conf"
+set +e
+printf 'n\n' | HOME="$HOME8" PATH="$MOCK6" WAYLAND_DISPLAY="" /usr/bin/bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
+RC8=$?
+set -e
+[[ "$RC8" -ne 0 ]] || { echo "FAIL 8: expected non-zero exit"; exit 1; }
+[[ ! -d "$HOME8/.config/niri" ]] || { echo "FAIL 8: incomplete fresh niri dir was not cleaned up"; exit 1; }
+[[ "$(cat "$HOME8/.config/unrelated-app/keep.conf")" == "KEEP_ME" ]] || { echo "FAIL 8: unrelated user file touched"; exit 1; }
+echo "PASS 8: failed first-time install cleaned up incomplete managed dirs without touching user files"
