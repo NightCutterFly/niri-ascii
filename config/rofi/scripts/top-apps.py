@@ -4,7 +4,9 @@
 - автоматически показывает самые популярные приложения по реальному использованию
   (синхронизировано с ~/.cache/rofi3.druncache);
 - позволяет вручную закреплять свои приложения наверху и скрывать ненужные
-  прямо внутри Rofi через плитку «Настроить» (~/.config/rofi/top-apps.json).
+  прямо внутри Rofi через плитку «Настроить» (~/.config/rofi/top-apps.json);
+- позволяет добавить любое приложение по пути (ввод пути или выбор файла через окно)
+  прямо через плитку «Найти приложение», создавая ~/.local/share/applications/*.desktop.
 """
 
 import json
@@ -20,14 +22,16 @@ HOME = Path.home()
 CFG_PATH = HOME / ".config" / "rofi" / "top-apps.json"
 DRUN_CACHE = HOME / ".cache" / "rofi3.druncache"
 INDEX_CACHE = HOME / ".cache" / "rofi-top-apps.index.json"
-MAX_APP_SLOTS = 17  # 17 приложений + 1 плитка «Настроить» = ровно 18 (сетка 6x3)
+USER_APPS_DIR = HOME / ".local" / "share" / "applications"
+MAX_APP_SLOTS = 16  # 16 приложений + «Найти приложение» + «Настроить» = ровно 18 (сетка 6x3)
 
 DESKTOP_DIRS = [
-    HOME / ".local/share/applications",
+    USER_APPS_DIR,
     HOME / ".local/share/flatpak/exports/share/applications",
     Path("/var/lib/flatpak/exports/share/applications"),
     Path("/usr/local/share/applications"),
     Path("/usr/share/applications"),
+    Path("/var/lib/snapd/desktop/applications"),
 ]
 
 AUTO_IGNORE = {
@@ -55,6 +59,186 @@ def save_config(cfg: dict) -> None:
     tmp = CFG_PATH.with_name(f".{CFG_PATH.name}.tmp.{os.getpid()}")
     tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, CFG_PATH)
+
+
+def _notify(title: str, body: str) -> None:
+    if shutil.which("notify-send"):
+        try:
+            subprocess.Popen(
+                ["notify-send", title, body],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                start_new_session=True,
+            )
+        except OSError:
+            pass
+
+
+def _invalidate_index_cache() -> None:
+    try:
+        INDEX_CACHE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _slugify(name: str) -> str:
+    s = re.sub(r"[^a-zA-Z0-9._-]+", "-", name.strip().lower()).strip("-._")
+    return s or "app"
+
+
+def register_custom_app_path(raw_path: str) -> tuple[bool, str, str]:
+    """
+    Регистрирует бинарник, скрипт, AppImage или .desktop-файл в ~/.local/share/applications/.
+    Возвращает (ok, desktop_id, message).
+    """
+    cleaned = raw_path.strip().strip('"').strip("'")
+    if not cleaned:
+        return False, "", "Путь не указан"
+
+    p = Path(os.path.expanduser(cleaned))
+    if not p.exists():
+        resolved = shutil.which(cleaned)
+        if resolved:
+            p = Path(resolved)
+        else:
+            return False, "", f"Файл не найден: {cleaned}"
+
+    if p.is_dir():
+        return False, "", f"Указана папка, а не исполняемый файл: {p}"
+
+    USER_APPS_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Если указан готовый .desktop — копируем его в пользовательские приложения
+    if p.suffix.lower() == ".desktop":
+        dst = USER_APPS_DIR / p.name
+        try:
+            if p.resolve() != dst.resolve():
+                shutil.copy2(p, dst)
+        except OSError as exc:
+            return False, "", f"Ошибка копирования .desktop: {exc}"
+        did = dst.name
+        _invalidate_index_cache()
+        if shutil.which("update-desktop-database"):
+            subprocess.run(["update-desktop-database", str(USER_APPS_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True, did, f"Добавлено в Rofi: {p.stem}"
+
+    # Для пользовательских AppImage/скриптов в $HOME убеждаемся, что выставлен +x
+    try:
+        if not os.access(p, os.X_OK) and str(p.resolve()).startswith(str(HOME.resolve())):
+            os.chmod(p, p.stat().st_mode | 0o111)
+    except OSError:
+        pass
+
+    stem = p.name
+    for suf in (".AppImage", ".appimage", ".sh", ".bin", ".run"):
+        if stem.endswith(suf) and len(stem) > len(suf):
+            stem = stem[: -len(suf)]
+            break
+    pretty_name = stem.replace("-", " ").replace("_", " ").strip() or p.name
+    if pretty_name.islower():
+        pretty_name = pretty_name.title()
+
+    slug = _slugify(stem)
+    desktop_id = f"niri-custom-{slug}.desktop"
+    dst = USER_APPS_DIR / desktop_id
+
+    exec_quoted = shlex.quote(str(p.resolve()))
+    desktop_txt = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={pretty_name}\n"
+        f"Exec={exec_quoted}\n"
+        "Icon=application-x-executable\n"
+        "Terminal=false\n"
+        "Categories=Utility;\n"
+    )
+    try:
+        dst.write_text(desktop_txt, encoding="utf-8")
+    except OSError as exc:
+        return False, "", f"Не удалось создать ярлык: {exc}"
+
+    _invalidate_index_cache()
+    if shutil.which("update-desktop-database"):
+        subprocess.run(["update-desktop-database", str(USER_APPS_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    return True, desktop_id, f"Добавлено в Rofi: {pretty_name}"
+
+
+def _spawn_gtk_file_picker() -> None:
+    """Открывает графический диалог выбора файла и добавляет выбранное приложение в Rofi."""
+    script_path = Path(__file__).resolve()
+    subprocess.Popen(
+        [sys.executable, str(script_path), "--browse-add"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+
+
+def _run_browse_add_dialog() -> int:
+    chosen = ""
+    # 1. Пробуем нативный GTK4 FileDialog (гарантированно есть вместе с Theme Hub)
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk
+
+        result = [""]
+
+        def _on_activate(app):
+            win = Gtk.ApplicationWindow(application=app)
+            win.set_default_size(1, 1)
+            win.set_decorated(False)
+            win.set_opacity(0.0)
+            win.present()
+
+            dlg = Gtk.FileDialog(title="Выберите приложение (бинарник, AppImage или .desktop)")
+
+            def _done(d, res):
+                try:
+                    f = d.open_finish(res)
+                    if f and f.get_path():
+                        result[0] = f.get_path()
+                except Exception:
+                    pass
+                app.quit()
+
+            dlg.open(win, None, _done)
+
+        app = Gtk.Application(application_id=None)
+        app.connect("activate", _on_activate)
+        app.run([])
+        chosen = result[0]
+    except Exception:
+        # 2. Запасной вариант через zenity / kdialog
+        for cmd in (
+            ["zenity", "--file-selection", "--title=Выберите приложение"],
+            ["kdialog", "--getopenfilename", str(HOME)],
+        ):
+            if shutil.which(cmd[0]):
+                r = subprocess.run(cmd, capture_output=True, text=True)
+                if r.returncode == 0 and r.stdout.strip():
+                    chosen = r.stdout.strip()
+                break
+
+    if not chosen:
+        return 0
+
+    ok, did, msg = register_custom_app_path(chosen)
+    if ok and did:
+        cfg = load_config()
+        if did not in cfg["pinned"]:
+            cfg["pinned"].insert(0, did)
+        cfg["hidden"] = [x for x in cfg["hidden"] if x != did]
+        save_config(cfg)
+        _notify("Rofi — приложение добавлено", msg)
+    else:
+        _notify("Rofi — ошибка добавления", msg)
+    return 0
 
 
 def _desktop_dirs_fingerprint() -> list[list]:
@@ -303,21 +487,30 @@ def print_row(label: str, icon: str, info: str) -> None:
 
 
 def render_main(apps: dict[str, dict], cfg: dict, counts: dict[str, int]) -> None:
-    sys.stdout.write("\0prompt\x1fTOP\n\0no-custom\x1ftrue\n")
+    sys.stdout.write("\0prompt\x1fTOP\n\0message\x1f\n\0no-custom\x1ftrue\n")
     top = build_top_list(apps, cfg, counts)
     for app in top:
         title = f"★ {app['name']}" if app.get("pinned") else app["name"]
         print_row(title, app["icon"], f"launch:{app['id']}")
+    print_row("Найти приложение", "system-search", "menu:add-custom")
     print_row("Настроить", "preferences-system", "menu:manage")
 
 
 def render_manage(cfg: dict) -> None:
-    sys.stdout.write("\0prompt\x1fНастройка TOP\n\0no-custom\x1ftrue\n")
+    sys.stdout.write("\0prompt\x1fНастройка TOP\n\0message\x1f\n\0no-custom\x1ftrue\n")
+    print_row("+ Найти приложение по пути", "system-search", "menu:add-custom")
     print_row("+ Закрепить приложение", "list-add", "menu:add")
     print_row("↑ Поднять в начало", "go-top", "menu:top")
     print_row("− Убрать из вкладки", "list-remove", "menu:remove")
     if cfg.get("hidden"):
         print_row("↺ Вернуть скрытые", "edit-undo", "menu:reset-hidden")
+    print_row("← Назад", "go-previous", "menu:back")
+
+
+def render_add_custom(msg: str = "") -> None:
+    hint = msg or "Введите путь к бинарнику/AppImage и нажмите Enter, либо выберите файл через окно"
+    sys.stdout.write(f"\0prompt\x1fПуть к приложению\n\0message\x1f{hint}\n\0no-custom\x1ffalse\n")
+    print_row("Выбрать файл через окно…", "folder-open", "custom:browse")
     print_row("← Назад", "go-previous", "menu:back")
 
 
@@ -329,7 +522,7 @@ def unique_sorted_apps(apps: dict[str, dict]) -> list[dict]:
 
 
 def render_add_list(apps: dict[str, dict], cfg: dict) -> None:
-    sys.stdout.write("\0prompt\x1fЗакрепить\n\0no-custom\x1ftrue\n")
+    sys.stdout.write("\0prompt\x1fЗакрепить\n\0message\x1f\n\0no-custom\x1ftrue\n")
     print_row("← Назад", "go-previous", "menu:manage")
     pinned_set = set(cfg.get("pinned", []))
     for app in unique_sorted_apps(apps):
@@ -341,13 +534,16 @@ def render_add_list(apps: dict[str, dict], cfg: dict) -> None:
 
 
 def render_pick_from_top(apps: dict[str, dict], cfg: dict, counts: dict[str, int], prefix: str, prompt: str) -> None:
-    sys.stdout.write(f"\0prompt\x1f{prompt}\n\0no-custom\x1ftrue\n")
+    sys.stdout.write(f"\0prompt\x1f{prompt}\n\0message\x1f\n\0no-custom\x1ftrue\n")
     print_row("← Назад", "go-previous", "menu:manage")
     for app in build_top_list(apps, cfg, counts):
         print_row(app["name"], app["icon"], f"{prefix}:{app['id']}")
 
 
 def main() -> int:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--browse-add":
+        return _run_browse_add_dialog()
+
     retv = int(os.environ.get("ROFI_RETV", "0"))
     info = os.environ.get("ROFI_INFO", "")
 
@@ -355,8 +551,32 @@ def main() -> int:
     cfg = load_config()
     counts = load_drun_counts()
 
+    # Пользователь ввёл свой путь в режиме «Найти приложение» (ROFI_RETV == 2)
+    if retv == 2 and len(sys.argv) >= 2:
+        raw_input = sys.argv[1].strip()
+        ok, did, msg = register_custom_app_path(raw_input)
+        if ok and did:
+            if did not in cfg["pinned"]:
+                cfg["pinned"].insert(0, did)
+            cfg["hidden"] = [x for x in cfg["hidden"] if x != did]
+            save_config(cfg)
+            _notify("Rofi — приложение добавлено", msg)
+            apps = scan_desktop_apps()
+            render_main(apps, cfg, counts)
+            return 0
+        render_add_custom(f"Ошибка: {msg}")
+        return 0
+
     if retv == 0 or not info:
         render_main(apps, cfg, counts)
+        return 0
+
+    if info == "menu:add-custom":
+        render_add_custom()
+        return 0
+
+    if info == "custom:browse":
+        _spawn_gtk_file_picker()
         return 0
 
     if info.startswith("launch:"):
@@ -418,9 +638,10 @@ def main() -> int:
         app = apps.get(did)
         if app:
             cfg["pinned"] = [x for x in cfg["pinned"] if x not in (did, app["file_name"])]
-            for key in {did, app["file_name"]}:
-                if key not in cfg["hidden"]:
-                    cfg["hidden"].append(key)
+            if did not in cfg["hidden"]:
+                cfg["hidden"].append(did)
+            if app["file_name"] not in cfg["hidden"]:
+                cfg["hidden"].append(app["file_name"])
             save_config(cfg)
         render_main(apps, cfg, counts)
         return 0

@@ -169,58 +169,94 @@ def _save_vpn_state(st: dict) -> None:
         pass
 
 
-def _list_desktop_apps() -> list[tuple[str, str, Path]]:
-    """Возвращает [(desktop_id, display_name, path)] установленных GUI-приложений."""
-    seen: dict[str, tuple[str, Path]] = {}
-    for base in (SYS_APPS_DIR, USER_APPS_DIR):
+DESKTOP_APP_DIRS = [
+    USER_APPS_DIR,
+    HOME / ".local/share/flatpak/exports/share/applications",
+    Path("/var/lib/flatpak/exports/share/applications"),
+    Path("/usr/local/share/applications"),
+    SYS_APPS_DIR,
+    Path("/var/lib/snapd/desktop/applications"),
+]
+
+
+def _list_desktop_apps() -> list[tuple[str, str, str, Path]]:
+    """Возвращает [(desktop_id, display_name, exec_str, path)] всех установленных GUI-приложений."""
+    seen: dict[str, tuple[str, str, Path]] = {}
+    for base in DESKTOP_APP_DIRS:
         if not base.is_dir():
             continue
-        for p in sorted(base.glob("*.desktop")):
+        for p in sorted(base.rglob("*.desktop")):
+            try:
+                rel_id = str(p.relative_to(base)).replace("/", "-")
+            except ValueError:
+                rel_id = p.name
+            if rel_id in seen:
+                continue
             try:
                 txt = p.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
             in_entry = False
             name = ""
+            name_ru = ""
             nodisplay = False
-            has_exec = False
+            exec_str = ""
+            dtype = ""
             for raw in txt.splitlines():
                 line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
                 if line.startswith("["):
-                    in_entry = (line == "[Desktop Entry]")
+                    if line == "[Desktop Entry]":
+                        in_entry = True
+                        continue
+                    if in_entry:
+                        break
                     continue
-                if not in_entry:
+                if not in_entry or "=" not in line:
                     continue
-                if line.startswith("NoDisplay=true") or line.startswith("Hidden=true"):
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip()
+                if k == "Type":
+                    dtype = v
+                elif k in ("NoDisplay", "Hidden") and v.lower() == "true":
                     nodisplay = True
-                elif line.startswith("Name=") and not name:
-                    name = line.split("=", 1)[1].strip()
-                elif line.startswith("Exec="):
-                    has_exec = True
-            if nodisplay or not has_exec or not name:
+                elif k == "Name" and not name:
+                    name = v
+                elif k in ("Name[ru]", "Name[ru_RU]") and not name_ru:
+                    name_ru = v
+                elif k == "Exec" and not exec_str:
+                    exec_str = v
+            if dtype != "Application" or nodisplay or not exec_str or not (name or name_ru):
                 continue
-            seen[p.name] = (name, p)
-    items = [(did, nm, path) for did, (nm, path) in seen.items()]
+            display = name or name_ru
+            seen[rel_id] = (display, exec_str, p)
+    items = [(did, nm, ex, path) for did, (nm, ex, path) in seen.items()]
     items.sort(key=lambda x: x[1].lower())
     return items
 
 
-def _desktop_has_vpn_run(desktop_id: str) -> bool:
-    up = USER_APPS_DIR / desktop_id
-    if not up.is_file():
-        return False
-    try:
-        for line in up.read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("Exec=") and "vpn-run" in line:
-                return True
-    except OSError:
-        pass
+def _desktop_has_vpn_run(desktop_id: str, src_path: Path | None = None) -> bool:
+    candidates = [USER_APPS_DIR / desktop_id]
+    if src_path is not None and src_path not in candidates:
+        candidates.append(src_path)
+    for up in candidates:
+        if not up.is_file():
+            continue
+        try:
+            for line in up.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("Exec=") and "vpn-run" in line:
+                    return True
+        except OSError:
+            pass
     return False
 
 
-def _set_app_vpn_proxy(desktop_id: str, enable: bool) -> bool:
+def _set_app_vpn_proxy(desktop_id: str, enable: bool, src_path: Path | None = None) -> bool:
     """Оборачивает или очищает Exec= в ~/.local/share/applications/<desktop_id> через vpn-run."""
-    src = USER_APPS_DIR / desktop_id if (USER_APPS_DIR / desktop_id).is_file() else (SYS_APPS_DIR / desktop_id)
+    user_dst = USER_APPS_DIR / desktop_id
+    src = user_dst if user_dst.is_file() else (src_path if (src_path and src_path.is_file()) else (SYS_APPS_DIR / desktop_id))
     if not src.is_file():
         return False
     try:
@@ -244,19 +280,20 @@ def _set_app_vpn_proxy(desktop_id: str, enable: bool) -> bool:
         else:
             new_lines.append(line)
 
-    dst = USER_APPS_DIR / desktop_id
     USER_APPS_DIR.mkdir(parents=True, exist_ok=True)
     new_txt = "\n".join(new_lines) + "\n"
-    if not enable and (SYS_APPS_DIR / desktop_id).is_file():
+    if not enable and src_path is not None and src_path.resolve() != user_dst.resolve() and src_path.is_file():
         try:
-            sys_txt = (SYS_APPS_DIR / desktop_id).read_text(encoding="utf-8", errors="ignore")
-            if new_txt.strip() == sys_txt.strip():
-                dst.unlink(missing_ok=True)
+            orig_txt = src_path.read_text(encoding="utf-8", errors="ignore")
+            if new_txt.strip() == orig_txt.strip():
+                user_dst.unlink(missing_ok=True)
                 return True
         except OSError:
             pass
     try:
-        dst.write_text(new_txt, encoding="utf-8")
+        user_dst.write_text(new_txt, encoding="utf-8")
+        if shutil.which("update-desktop-database"):
+            subprocess.run(["update-desktop-database", str(USER_APPS_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except OSError:
         return False
@@ -346,14 +383,23 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
         title="Проксируемые приложения (выборочный VPN)",
         description="Включает запуск выбранных приложений через vpn-run (Xray), даже если системный прокси выключен",
     )
+    apps_hdr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    add_custom_app_btn = Gtk.Button(label="+ По пути…")
+    add_custom_app_btn.set_tooltip_text("Добавить бинарник / AppImage / .desktop в список приложений и Rofi")
+    refresh_apps_btn = Gtk.Button(icon_name="view-refresh-symbolic")
+    refresh_apps_btn.set_tooltip_text("Пересканировать установленные приложения")
+    apps_hdr_box.append(add_custom_app_btn)
+    apps_hdr_box.append(refresh_apps_btn)
+    apps_group.set_header_suffix(apps_hdr_box)
     page.add(apps_group)
 
-    app_search = Gtk.SearchEntry(placeholder_text="Поиск приложения (Firefox, Discord, Telegram…)")
+    app_search = Gtk.SearchEntry(placeholder_text="Поиск приложения (Firefox, Discord, Antigravity, Telegram…)")
     app_search.set_margin_bottom(6)
     apps_group.add(app_search)
 
     app_rows: list[Gtk.Widget] = []
-    all_apps = _list_desktop_apps()
+    all_apps = [_list_desktop_apps()]
+    show_all_apps = [False]
     vpn_state = _load_vpn_state()
 
     def _render_vpn_apps(*_):
@@ -361,22 +407,21 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
             apps_group.remove(w)
         app_rows.clear()
         q = app_search.get_text().strip().lower()
-        # Показываем включённые первыми, затем остальные (до 12 без поиска, до 25 с поиском)
         matched = [
-            (did, nm, _desktop_has_vpn_run(did))
-            for did, nm, _ in all_apps
-            if not q or q in nm.lower() or q in did.lower()
+            (did, nm, path, _desktop_has_vpn_run(did, path))
+            for did, nm, ex, path in all_apps[0]
+            if not q or q in nm.lower() or q in did.lower() or q in ex.lower()
         ]
-        matched.sort(key=lambda x: (0 if x[2] else 1, x[1].lower()))
-        limit = 25 if q else 12
-        for did, nm, active in matched[:limit]:
+        matched.sort(key=lambda x: (0 if x[3] else 1, x[1].lower()))
+        limit = len(matched) if show_all_apps[0] else (60 if q else 20)
+        for did, nm, path, active in matched[:limit]:
             row = Adw.SwitchRow(title=nm, subtitle=did)
             row.set_use_markup(False)
             row.set_active(active)
 
-            def _on_app_toggle(r, _pspec, _did=did, _nm=nm):
+            def _on_app_toggle(r, _pspec, _did=did, _nm=nm, _path=path):
                 en = bool(r.get_active())
-                if _set_app_vpn_proxy(_did, en):
+                if _set_app_vpn_proxy(_did, en, _path):
                     cur = set(vpn_state.get("proxied_apps") or [])
                     if en:
                         cur.add(_did)
@@ -394,6 +439,61 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
             apps_group.add(row)
             app_rows.append(row)
 
+        if not q and len(matched) > 20:
+            more_row = Adw.ActionRow(
+                title=f"Свернуть список (показаны все {len(matched)})"
+                if show_all_apps[0]
+                else f"Показать все приложения ({len(matched)})",
+            )
+            more_btn = Gtk.Button(
+                label="Свернуть" if show_all_apps[0] else f"Показать все ({len(matched)})",
+                valign=Gtk.Align.CENTER,
+            )
+
+            def _toggle_show_all(_b):
+                show_all_apps[0] = not show_all_apps[0]
+                _render_vpn_apps()
+
+            more_btn.connect("clicked", _toggle_show_all)
+            more_row.add_suffix(more_btn)
+            apps_group.add(more_row)
+            app_rows.append(more_row)
+
+    def _on_refresh_apps(_b=None):
+        all_apps[0] = _list_desktop_apps()
+        _render_vpn_apps()
+        if _b is not None:
+            win.show_toast(f"Список приложений обновлён ({len(all_apps[0])})")
+
+    def _on_add_custom_app(_b):
+        dlg = Gtk.FileDialog(title="Выберите приложение (бинарник, AppImage или .desktop)")
+
+        def _done(d, res):
+            try:
+                f = d.open_finish(res)
+                if not f or not f.get_path():
+                    return
+                chosen = f.get_path()
+                rofi_mod_dir = str(HOME / ".config" / "rofi" / "scripts")
+                if rofi_mod_dir not in sys.path:
+                    sys.path.insert(0, rofi_mod_dir)
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("rofi_top_apps", HOME / ".config" / "rofi" / "scripts" / "top-apps.py")
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                ok, did, msg = mod.register_custom_app_path(chosen)
+                win.show_toast(msg)
+                if ok:
+                    all_apps[0] = _list_desktop_apps()
+                    app_search.set_text(Path(chosen).stem)
+                    _render_vpn_apps()
+            except Exception:
+                pass
+
+        dlg.open(win, None, _done)
+
+    refresh_apps_btn.connect("clicked", _on_refresh_apps)
+    add_custom_app_btn.connect("clicked", _on_add_custom_app)
     app_search.connect("search-changed", _render_vpn_apps)
     _render_vpn_apps()
 
