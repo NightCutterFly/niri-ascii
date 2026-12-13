@@ -2001,6 +2001,30 @@ def build_niri_animations_kdl(preset: str, speed: float = 1.0) -> str:
 }}"""
 
 
+def _detect_igpu_drm_device() -> str:
+    """На гибридных ноутбуках (iGPU + NVIDIA dGPU) возвращает /dev/dri/cardN встройки для Niri."""
+    igpu_card = ""
+    has_nvidia = False
+    for card_dir in sorted(Path("/sys/class/drm").glob("card[0-9]*")):
+        if "-" in card_dir.name:
+            continue
+        dev_dir = card_dir / "device"
+        try:
+            vendor = (dev_dir / "vendor").read_text(encoding="utf-8", errors="ignore").strip().lower()
+            cls = (dev_dir / "class").read_text(encoding="utf-8", errors="ignore").strip().lower()
+        except OSError:
+            continue
+        if not cls.startswith("0x03"):
+            continue
+        if vendor == "0x10de":
+            has_nvidia = True
+        elif vendor in ("0x1002", "0x8086") and not igpu_card:
+            cand = Path("/dev/dri") / card_dir.name
+            if cand.exists():
+                igpu_card = str(cand)
+    return igpu_card if (has_nvidia and igpu_card) else ""
+
+
 def apply_niri(st: dict, th: dict, lay: dict) -> bool:
     tid = th["id"]
     lay_id = lay["id"]
@@ -2026,9 +2050,12 @@ def apply_niri(st: dict, th: dict, lay: dict) -> bool:
 
     anim_block = build_niri_animations_kdl(anim_preset, anim_speed)
 
+    igpu_drm = _detect_igpu_drm_device()
+    drm_block = f'debug {{\n    render-drm-device "{igpu_drm}"\n}}\n\n' if igpu_drm else ""
+
     kdl = (
         f"""// Сгенерировано Theme Hub
-layout {{
+{drm_block}layout {{
     gaps {gaps}
     border {{
         {border_state}

@@ -45,7 +45,7 @@ def _pkexec_script(script: str, timeout: float = 45.0) -> tuple[bool, str]:
 
 
 def _updater_bin() -> str:
-    return str(SYS_UPDATER if SYS_UPDATER.is_file() else LOCAL_UPDATER)
+    return str(LOCAL_UPDATER if LOCAL_UPDATER.is_file() else SYS_UPDATER)
 
 
 def _needs_system_updater_fix() -> bool:
@@ -54,8 +54,12 @@ def _needs_system_updater_fix() -> bool:
     if not SYS_UPDATER.is_file():
         return True
     try:
-        txt = SYS_UPDATER.read_text(encoding="utf-8", errors="ignore")
-        return ("probe_node_via_xray" not in txt) or ("Текущий VPS работает стабильно" not in txt)
+        sys_txt = SYS_UPDATER.read_text(encoding="utf-8", errors="ignore")
+        if LOCAL_UPDATER.is_file():
+            loc_txt = LOCAL_UPDATER.read_text(encoding="utf-8", errors="ignore")
+            if sys_txt != loc_txt:
+                return True
+        return ("probe_node_via_xray" not in sys_txt) or ("Текущий VPS работает стабильно" not in sys_txt)
     except OSError:
         return True
 
@@ -239,6 +243,13 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
         subtitle="Обход DPI при подключении (Reality / TLS)",
     )
     vps_group.add(frag_sw)
+
+    probe_sw = Adw.SwitchRow(
+        title="Проверять туннель (HTTPS 204) перед применением",
+        subtitle="Выключите, если провайдер/прокси блокирует тестовые URL",
+    )
+    probe_sw.set_active(True)
+    vps_group.add(probe_sw)
 
     # 4. Автоподстройка конфигурации VPS и подписка
     sub_group = Adw.PreferencesGroup(
@@ -467,7 +478,10 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
             pre_cmds.append(f"bash {shlex.quote(str(FIX_SCRIPT))}")
         else:
             pre_cmds.append("mkdir -p /etc/xray && chmod 755 /etc/xray")
-        pre_cmds.append(f"python3 {shlex.quote(_updater_bin())} apply-uri {shlex.quote(uri)} --mode manual")
+        cmd_apply = f"python3 {shlex.quote(_updater_bin())} apply-uri {shlex.quote(uri)} --mode manual"
+        if not probe_sw.get_active():
+            cmd_apply += " --skip-probe"
+        pre_cmds.append(cmd_apply)
 
         def _after_apply():
             vless_entry.set_text("")
