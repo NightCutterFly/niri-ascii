@@ -2177,6 +2177,10 @@ class ThemeHubWindow(Adw.ApplicationWindow):
             title="Экран входа в Niri при включении ПК (greetd)",
             subtitle="Проверка статуса greetd…",
         )
+        self._greetd_restore_btn = Gtk.Button(label="Восстановить DM", valign=Gtk.Align.CENTER)
+        self._greetd_restore_btn.set_visible(False)
+        self._greetd_restore_btn.connect("clicked", self._on_restore_greetd_clicked)
+        self.greetd_row.add_suffix(self._greetd_restore_btn)
         self._greetd_btn = Gtk.Button(label="Вход…", valign=Gtk.Align.CENTER)
         self._greetd_btn.connect("clicked", self._on_install_greetd_clicked)
         self.greetd_row.add_suffix(self._greetd_btn)
@@ -2190,11 +2194,13 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _apply_greetd_status(self, greetd_active: bool) -> bool:
         self.greetd_row.set_subtitle(
-            "Greetd integration is experimental and unavailable in Alpha"
-            + (" (existing greetd.service untouched)" if greetd_active else "")
+            "Активен · при входе в систему анимация рассыпается поверх рабочего стола Niri"
+            if greetd_active
+            else "Блокировка активна сразу · нажмите «Включить вход», чтобы безопасно установить Greetd (с откатом)"
         )
-        self._greetd_btn.set_label("Unavailable")
-        self._greetd_btn.set_sensitive(False)
+        self._greetd_btn.set_label("Обновить вход" if greetd_active else "Включить вход…")
+        self._greetd_btn.set_sensitive(True)
+        self._greetd_restore_btn.set_visible(greetd_active)
         return False
 
     def _is_greetd_enabled(self) -> bool:
@@ -2428,7 +2434,34 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         return False
 
     def _on_install_greetd_clicked(self, _btn):
-        self.show_toast("Greetd integration is experimental and unavailable in Alpha")
+        script = ASCII_LOCK_DIR / "install-login.sh"
+        subprocess.Popen(
+            [
+                "kitty", "--title", "Установка ASCII-экрана входа",
+                "bash", "-lc",
+                f"sudo '{script}'; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
+
+    def _on_restore_greetd_clicked(self, _btn):
+        script = ASCII_LOCK_DIR / "install-login.sh"
+        subprocess.Popen(
+            [
+                "kitty", "--title", "Восстановление исходного Display Manager",
+                "bash", "-lc",
+                f"sudo '{script}' --restore; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
+        )
 
 
 class ThemeHubApp(Adw.Application):

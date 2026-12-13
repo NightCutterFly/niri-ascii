@@ -48,8 +48,10 @@ jobs:
           bash tests/test_update_ascii_lock_marker.sh
           bash tests/test_update_theme_backup.sh
 
-      - name: Run installer mock tests
-        run: bash tests/test_install_mock.sh
+      - name: Run installer & Greetd restore mock tests
+        run: |
+          bash tests/test_install_mock.sh
+          bash tests/test_install_login_restore.sh
 
       - name: Check shell script syntax (bash -n)
         run: |
@@ -73,5 +75,6 @@ jobs:
             config/ascii-lock/install-login.sh \
             config/theme-hub/gpu-policy-helper.sh \
             tests/test_install_mock.sh \
+            tests/test_install_login_restore.sh \
             tests/test_update_ascii_lock_marker.sh \
             tests/test_update_theme_backup.sh
