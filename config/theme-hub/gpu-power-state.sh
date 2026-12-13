@@ -130,12 +130,28 @@ gpu_nodes() {
   done
 }
 
-gpu_holders() {             # PID-ы процессов, открывших устройства карты
+gpu_holders() {             # PID-ы процессов, открывших устройства карты (единый gpu_handles.py -> fallback fuser)
+  local script_dir handles_py
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for handles_py in "$script_dir/gpu_handles.py" "/usr/local/share/niri-ascii/gpu_handles.py"; do
+    if [[ -f "$handles_py" ]] && command -v python3 >/dev/null 2>&1; then
+      python3 "$handles_py" --vendor nvidia --sysroot "$SYSROOT" --pids 2>/dev/null
+      return $?
+    fi
+  done
   local -a nodes
   mapfile -t nodes < <(gpu_nodes)
   (( ${#nodes[@]} )) || return 0
-  command -v fuser >/dev/null 2>&1 || return 0
-  fuser "${nodes[@]}" 2>/dev/null | grep -oE '[0-9]+' | sort -un
+  command -v fuser >/dev/null 2>&1 || return 3
+  local out rc=0
+  out="$(fuser "${nodes[@]}" 2>/dev/null)" || rc=$?
+  if (( rc == 0 )); then
+    printf '%s\n' "$out" | grep -oE '[0-9]+' | sort -un
+    return 0
+  elif (( rc == 1 )); then
+    return 0
+  fi
+  return "$rc"
 }
 
 describe_holders() {

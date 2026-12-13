@@ -14,6 +14,10 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SRC_DIR/gpu_handles.py" ]]; then
+  install -d -m 0755 /usr/local/share/niri-ascii
+  install -m 0755 "$SRC_DIR/gpu_handles.py" /usr/local/share/niri-ascii/gpu_handles.py
+fi
 if [[ ! -f "$TARGET" ]]; then
   if [[ -f "$SRC_DIR/gpu-power-state.sh" ]]; then
     install -m 755 "$SRC_DIR/gpu-power-state.sh" "$TARGET"

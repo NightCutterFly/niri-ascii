@@ -27,6 +27,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 import i18n
 import gpu_detect
+import gpu_handles
 import system_pages as sp
 
 HOME = Path.home()
@@ -152,6 +153,10 @@ def _read_gpu_telemetry() -> dict:
         "vram_used": None,
         "vram_total": None,
         "holders": [],
+        "holders_complete": True,
+        "holders_status": "free",
+        "holders_unreadable": 0,
+        "holders_errors": [],
     }
     # Проверяем наличие NVIDIA на шине PCI и модуля ядра
     for d in glob.glob("/sys/bus/pci/devices/*"):
@@ -196,19 +201,16 @@ def _read_gpu_telemetry() -> dict:
                 info["vram_used"] = _flt(parts[10])
                 info["vram_total"] = _flt(parts[11])
 
-    # Процессы-держатели (fuser на /dev/nvidia*)
-    nv_nodes = [p for p in glob.glob("/dev/nvidia*") if not os.path.isdir(p)]
-    if nv_nodes and shutil.which("fuser"):
-        rc_f, out_f, _ = sp.run_cmd(["fuser", *nv_nodes], timeout=1.5)
-        pids = sorted(set(re.findall(r"\b\d+\b", out_f)))
-        holders = []
-        for pid in pids:
-            try:
-                comm = Path(f"/proc/{pid}/comm").read_text().strip()
-                holders.append(f"{comm} ({pid})")
-            except OSError:
-                pass
-        info["holders"] = holders
+    # Единый механизм обнаружения процессов-держателей (PCI BDF + DRM card*/renderD* + /dev/nvidia*)
+    hres = gpu_handles.find_gpu_holders(vendor="nvidia")
+    info["holders"] = [
+        f"{h.comm} ({h.pid})" + (" [root]" if h.uid == 0 else "")
+        for h in hres.holders
+    ]
+    info["holders_complete"] = hres.complete
+    info["holders_status"] = hres.status
+    info["holders_unreadable"] = hres.unreadable_pids
+    info["holders_errors"] = hres.errors
 
     return info
 
@@ -693,7 +695,11 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
                     tdp_spin.set_sensitive(False)
                     apply_tdp_btn.set_sensitive(False)
                 if t["holders"]:
-                    holders_row.set_subtitle(", ".join(t["holders"]))
+                    suffix = " · проверка неполная (скрытые root-процессы)" if not t["holders_complete"] else ""
+                    holders_row.set_subtitle(", ".join(t["holders"]) + suffix)
+                elif not t["holders_complete"]:
+                    reason = "; ".join(t["holders_errors"]) if t["holders_errors"] else f"недоступно {t['holders_unreadable']} системных процессов"
+                    holders_row.set_subtitle(f"Проверка неполная ({reason}) — возможны скрытые процессы на dGPU")
                 else:
                     holders_row.set_subtitle("Никто не держит dGPU (готова к сну / выгрузке)")
                 return False

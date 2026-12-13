@@ -23,8 +23,10 @@ jobs:
       - name: Check repository whitespace & diff hygiene
         run: git diff --check
 
-      - name: Run niri-debug-report redaction tests
-        run: python3 tests/test_debug_report_redaction.py
+      - name: Run niri-debug-report redaction & GPU handles tests
+        run: |
+          python3 tests/test_debug_report_redaction.py
+          python3 tests/test_gpu_handles.py
 
       - name: Build and run ascii_core clipping tests (ASan + UBSan)
         run: |

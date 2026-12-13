@@ -31,6 +31,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpu_detect
+import gpu_handles
 
 HOME = Path.home()
 CFG = HOME / ".config"
@@ -263,27 +264,13 @@ def _identify_family(comm: str, argv: list[str]) -> tuple[str, dict] | None:
 
 def get_dgpu_holder_apps() -> dict[str, dict]:
     """Возвращает словарь семейств пользовательских GUI-приложений, удерживающих dGPU."""
-    nodes = _nv_device_nodes()
-    if not nodes or not shutil.which("fuser"):
-        return {}
+    hres = gpu_handles.find_gpu_holders(vendor="nvidia")
     my_uid = os.getuid()
-    try:
-        r = subprocess.run(["fuser", *nodes], capture_output=True, text=True, timeout=2.5)
-        pids = sorted({int(x) for x in re.findall(r"\b\d+\b", r.stdout + " " + r.stderr)})
-    except Exception:
-        return {}
-
     found: dict[str, dict] = {}
-    for pid in pids:
-        if pid == os.getpid():
+    for h in hres.holders:
+        if h.pid == os.getpid() or h.uid != my_uid:
             continue
-        pi = _proc_info(pid)
-        if not pi:
-            continue
-        comm, argv, uid = pi
-        if uid != my_uid:
-            continue
-        ident = _identify_family(comm, argv)
+        ident = _identify_family(h.comm, h.cmdline)
         if not ident:
             continue
         key, meta = ident
@@ -291,11 +278,11 @@ def get_dgpu_holder_apps() -> dict[str, dict]:
             "key": key,
             "name": meta["name"],
             "desktop": meta.get("desktop", ""),
-            "fallback": meta.get("fallback", argv),
+            "fallback": meta.get("fallback", h.cmdline),
             "quit_cmd": meta.get("quit_cmd"),
             "pids": [],
         })
-        entry["pids"].append(pid)
+        entry["pids"].append(h.pid)
     return found
 
 
