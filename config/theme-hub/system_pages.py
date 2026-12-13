@@ -123,6 +123,39 @@ def ensure_polkit_agent() -> bool:
     return False
 
 
+def build_terminal_cmd(title: str, sh_cmd: str) -> list[str] | None:
+    """Возвращает argv для запуска команды в первом доступном терминале (kitty, alacritty, foot, ghostty, wezterm, konsole, gnome-terminal, xfce4-terminal, xterm)."""
+    env_term = os.path.basename((os.environ.get("TERMINAL") or "").strip())
+    order = []
+    if env_term:
+        order.append(env_term)
+    for t in ("kitty", "alacritty", "foot", "ghostty", "wezterm", "konsole", "gnome-terminal", "xfce4-terminal", "xterm"):
+        if t not in order:
+            order.append(t)
+    for term in order:
+        if not shutil.which(term):
+            continue
+        if term == "kitty":
+            return ["kitty", "--title", title, "-e", "bash", "-lc", sh_cmd]
+        if term == "alacritty":
+            return ["alacritty", "--title", title, "-e", "bash", "-lc", sh_cmd]
+        if term == "foot":
+            return ["foot", "-T", title, "bash", "-lc", sh_cmd]
+        if term == "ghostty":
+            return ["ghostty", f"--title={title}", "-e", "bash", "-lc", sh_cmd]
+        if term == "wezterm":
+            return ["wezterm", "start", "--", "bash", "-lc", sh_cmd]
+        if term == "konsole":
+            return ["konsole", "-e", "bash", "-lc", sh_cmd]
+        if term == "gnome-terminal":
+            return ["gnome-terminal", f"--title={title}", "--", "bash", "-lc", sh_cmd]
+        if term == "xfce4-terminal":
+            return ["xfce4-terminal", f"--title={title}", "-x", "bash", "-lc", sh_cmd]
+        if term == "xterm":
+            return ["xterm", "-title", title, "-e", "bash", "-lc", sh_cmd]
+    return None
+
+
 def run_privileged_script(script: str, timeout: float = 60.0) -> tuple[bool, str]:
     """
     Запускает shell-скрипт с правами root:
@@ -148,20 +181,12 @@ def run_privileged_script(script: str, timeout: float = 60.0) -> tuple[bool, str
 
         # Фолбэк через терминал с sudo, если в системе не установлен polkit-агент
         if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
-            term_cmd = None
             wrap = (
                 f"echo 'Требуются права администратора (пароль скрыт при вводе):'; "
                 f"sudo /bin/bash {shlex.quote(tmp_sh)}; "
                 f"echo $? > {shlex.quote(rc_file)}"
             )
-            if shutil.which("kitty"):
-                term_cmd = ["kitty", "--title", "Права администратора (Theme Hub)", "-e", "bash", "-c", wrap]
-            elif shutil.which("foot"):
-                term_cmd = ["foot", "-T", "Права администратора (Theme Hub)", "bash", "-c", wrap]
-            elif shutil.which("alacritty"):
-                term_cmd = ["alacritty", "-t", "Права администратора (Theme Hub)", "-e", "bash", "-c", wrap]
-            elif shutil.which("xterm"):
-                term_cmd = ["xterm", "-title", "Admin Password", "-e", "bash", "-c", wrap]
+            term_cmd = build_terminal_cmd("Права администратора (Theme Hub)", wrap)
 
             if term_cmd is not None:
                 trc, tout, terr = run_cmd(term_cmd, timeout=max(timeout, 90.0))

@@ -2435,12 +2435,15 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _on_install_greetd_clicked(self, _btn):
         script = ASCII_LOCK_DIR / "install-login.sh"
+        argv = sp.build_terminal_cmd(
+            "Установка ASCII-экрана входа",
+            f"sudo '{script}'; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+        )
+        if not argv:
+            self.show_toast("Не найден поддерживаемый терминал (kitty/alacritty/foot/ghostty/wezterm/konsole)")
+            return
         subprocess.Popen(
-            [
-                "kitty", "--title", "Установка ASCII-экрана входа",
-                "bash", "-lc",
-                f"sudo '{script}'; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
-            ],
+            argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -2450,12 +2453,15 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _on_restore_greetd_clicked(self, _btn):
         script = ASCII_LOCK_DIR / "install-login.sh"
+        argv = sp.build_terminal_cmd(
+            "Восстановление исходного Display Manager",
+            f"sudo '{script}' --restore; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
+        )
+        if not argv:
+            self.show_toast("Не найден поддерживаемый терминал (kitty/alacritty/foot/ghostty/wezterm/konsole)")
+            return
         subprocess.Popen(
-            [
-                "kitty", "--title", "Восстановление исходного Display Manager",
-                "bash", "-lc",
-                f"sudo '{script}' --restore; echo ''; read -rp 'Нажмите Enter для закрытия окна...' _",
-            ],
+            argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

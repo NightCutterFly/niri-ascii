@@ -683,23 +683,20 @@ class WelcomeWindow(Adw.ApplicationWindow):
             self.show_toast("Пакетный менеджер pacman не найден")
             return
 
-        term = next((t for t in ("kitty", "foot", "alacritty") if shutil.which(t)), None)
-        if not term:
-            self.show_toast("Не найден терминал для показа прогресса установки")
-            return
-
-        self._installing = True
-        self._install_btn.set_sensitive(False)
         pkg_str = " ".join(pkgs)
         sh_cmd = (
             f"echo '==> Установка: {pkg_str}'; echo ''; "
             f"sudo pacman -S --needed {pkg_str}; "
             "echo ''; read -rp 'Готово! Нажмите Enter для закрытия окна...' _"
         )
-        if term == "kitty":
-            argv = ["kitty", "--title", "Установка программ", "bash", "-lc", sh_cmd]
-        else:
-            argv = [term, "-e", "bash", "-lc", sh_cmd]
+        import system_pages as sp
+        argv = sp.build_terminal_cmd("Установка программ", sh_cmd)
+        if not argv:
+            self.show_toast("Не найден терминал (kitty/alacritty/foot/ghostty/wezterm/konsole)")
+            return
+
+        self._installing = True
+        self._install_btn.set_sensitive(False)
 
         def _wait_worker():
             try:
