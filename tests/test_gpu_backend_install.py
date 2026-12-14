@@ -15,19 +15,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 THEME_HUB_DIR = REPO_ROOT / "config" / "theme-hub"
 sys.path.insert(0, str(THEME_HUB_DIR))
 
-# Stub GTK4/Adwaita when running in headless CI without python3-gi
-if "gi" not in sys.modules:
-    try:
-        import gi  # noqa: F401
-    except ImportError:
-        gi_stub = types.ModuleType("gi")
-        gi_stub.require_version = lambda *_a, **_kw: None
-        repo_stub = types.ModuleType("gi.repository")
-        for _mod_name in ("Adw", "Gdk", "GLib", "Gtk"):
-            setattr(repo_stub, _mod_name, types.SimpleNamespace())
-        gi_stub.repository = repo_stub
-        sys.modules["gi"] = gi_stub
-        sys.modules["gi.repository"] = repo_stub
+# Stub GTK4/Adwaita when running in headless CI without GTK4/Adw typelibs
+_need_gi_stub = False
+try:
+    import gi  # noqa: F401
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+except (ImportError, ValueError):
+    _need_gi_stub = True
+
+if _need_gi_stub:
+    gi_stub = types.ModuleType("gi")
+    gi_stub.require_version = lambda *_a, **_kw: None
+    repo_stub = types.ModuleType("gi.repository")
+    for _mod_name in ("Adw", "Gdk", "Gio", "GLib", "Gtk", "Pango"):
+        setattr(repo_stub, _mod_name, mock.MagicMock())
+    gi_stub.repository = repo_stub
+    sys.modules["gi"] = gi_stub
+    sys.modules["gi.repository"] = repo_stub
 
 import gpu_page
 import gpu_power_fsm
