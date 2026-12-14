@@ -5,7 +5,8 @@ set -euo pipefail
 
 MODE="${1:-auto}"
 ACTION="${2:-auto}"
-CONF="/etc/gpu-power-policy.conf"
+CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
+BACKEND_SCRIPT="${GPU_POWER_SCRIPT:-/usr/local/bin/gpu-power-state.sh}"
 
 case "$MODE" in
   auto|force-on|force-off) ;;
@@ -29,9 +30,9 @@ TDP_WATTS=${TDP}
 EOF
 chmod 644 "$CONF"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -x /usr/local/bin/gpu-power-state.sh ]]; then
-  /usr/local/bin/gpu-power-state.sh "$ACTION" || true
-elif [[ -x "$SCRIPT_DIR/gpu-power-state.sh" ]]; then
-  "$SCRIPT_DIR/gpu-power-state.sh" "$ACTION" || true
+if [[ -x "$BACKEND_SCRIPT" ]]; then
+  exec "$BACKEND_SCRIPT" "$ACTION"
+else
+  echo "Ошибка: GPU backend не установлен или не исполняем ($BACKEND_SCRIPT)." >&2
+  exit 127
 fi

@@ -29,6 +29,7 @@ jobs:
           python3 tests/test_gpu_handles.py
           python3 tests/test_gpu_power_lifecycle.py
           python3 tests/test_gpu_detect_and_daemon.py
+          python3 tests/test_gpu_backend_install.py
           python3 tests/test_battery_ctl.py
           python3 tests/test_backlight_ctl.py
 
@@ -83,6 +84,7 @@ jobs:
             config/ascii-lock/install-login.sh \
             config/niri/swaync-ctl.sh \
             config/theme-hub/gpu-policy-helper.sh \
+            config/theme-hub/install-gpu-policy.sh \
             tests/test_install_mock.sh \
             tests/test_install_login_restore.sh \
             tests/test_gpu_power_state_mock.sh \

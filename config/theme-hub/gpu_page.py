@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import glob
 import json
 import os
@@ -35,6 +36,9 @@ CFG = HOME / ".config"
 GPU_STATE_PATH = CFG / "theme-hub" / "gpu-state.json"
 POLICY_CONF = Path("/etc/gpu-power-policy.conf")
 GPU_SCRIPT = Path("/usr/local/bin/gpu-power-state.sh")
+GPU_HANDLES_DST = Path("/usr/local/share/niri-ascii/gpu_handles.py")
+PM_CONF = Path("/etc/modprobe.d/nvidia-pm.conf")
+INSTALL_BACKEND_SCRIPT = CFG / "theme-hub" / "install-gpu-policy.sh"
 GPU_RUN = HOME / ".local" / "bin" / "gpu-run"
 SWITCH_DAEMON = CFG / "theme-hub" / "gpu-switch-daemon.py"
 USER_APPS_DIR = HOME / ".local" / "share" / "applications"
@@ -361,9 +365,185 @@ def apply_recommended_auto_modes(st: dict | None = None) -> list[str]:
     return applied
 
 
-def _write_policy_and_apply(mode: str, tdp_w: int, action: str | None = None) -> tuple[bool, str]:
-    """Сохраняет /etc/gpu-power-policy.conf и применяет режим/TDP через pkexec."""
+@dataclass
+class GpuBackendStatus:
+    state: str  # "not_installed" | "needs_setup" | "ready" | "check_failed"
+    detail: str
+    installer_available: bool = True
+
+
+def check_gpu_backend_status(
+    gpu_script: Path | None = None,
+    policy_conf: Path | None = None,
+    pm_conf: Path | None = None,
+    handles_dst: Path | None = None,
+    patch_script: Path | None = None,
+) -> GpuBackendStatus:
+    """
+    Явно определяет состояние системного GPU backend (/usr/local/bin/gpu-power-state.sh):
+      - not_installed : скрипт отсутствует или не исполняем
+      - needs_setup   : скрипт установлен, но не настроен (нет policy-поддержки, конфига или патча VRAM)
+      - ready         : backend установлен и готов к работе
+      - check_failed  : не удалось проверить состояние из-за ошибки ОС / прав доступа
+    """
+    script_p = gpu_script if gpu_script is not None else GPU_SCRIPT
+    policy_p = policy_conf if policy_conf is not None else POLICY_CONF
+    pm_p = pm_conf if pm_conf is not None else PM_CONF
+    handles_p = handles_dst if handles_dst is not None else GPU_HANDLES_DST
+    installer_p = patch_script if patch_script is not None else INSTALL_BACKEND_SCRIPT
+
+    try:
+        installer_ok = installer_p.is_file()
+    except OSError:
+        installer_ok = False
+
+    try:
+        exists = script_p.exists()
+    except OSError as exc:
+        return GpuBackendStatus("check_failed", f"Ошибка проверки {script_p}: {exc}", installer_ok)
+
+    if not exists:
+        return GpuBackendStatus(
+            "not_installed",
+            f"Системный скрипт {script_p} не установлен",
+            installer_ok,
+        )
+
+    try:
+        is_file = script_p.is_file()
+        is_exec = os.access(script_p, os.X_OK)
+    except OSError as exc:
+        return GpuBackendStatus("check_failed", f"Ошибка доступа к {script_p}: {exc}", installer_ok)
+
+    if not is_file or not is_exec:
+        return GpuBackendStatus(
+            "not_installed",
+            f"{script_p} не является исполняемым файлом",
+            installer_ok,
+        )
+
+    reasons: list[str] = []
+    try:
+        txt = script_p.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return GpuBackendStatus("check_failed", f"Не удалось прочитать {script_p}: {exc}", installer_ok)
+
+    if "gpu-power-policy.conf" not in txt:
+        reasons.append("нет поддержки /etc/gpu-power-policy.conf")
+
+    try:
+        if not policy_p.is_file():
+            reasons.append(f"отсутствует {policy_p}")
+    except OSError as exc:
+        return GpuBackendStatus("check_failed", f"Ошибка проверки {policy_p}: {exc}", installer_ok)
+
+    try:
+        if pm_p.is_file():
+            pm_txt = pm_p.read_text(encoding="utf-8", errors="replace")
+            if "NVreg_PreserveVideoMemoryAllocations=0" in pm_txt:
+                reasons.append("отключено сохранение VRAM при сне (nvidia-pm.conf)")
+    except OSError as exc:
+        return GpuBackendStatus("check_failed", f"Не удалось прочитать {pm_p}: {exc}", installer_ok)
+
+    src_handles = installer_p.parent / "gpu_handles.py"
+    try:
+        if src_handles.is_file() and not handles_p.is_file():
+            reasons.append(f"не установлен {handles_p}")
+    except OSError:
+        pass
+
+    if reasons:
+        return GpuBackendStatus("needs_setup", "; ".join(reasons), installer_ok)
+
+    return GpuBackendStatus("ready", f"{script_p} установлен и настроен", installer_ok)
+
+
+def install_gpu_backend(
+    patch_script: Path | None = None,
+    gpu_script: Path | None = None,
+    policy_conf: Path | None = None,
+    pm_conf: Path | None = None,
+    handles_dst: Path | None = None,
+) -> tuple[bool, str]:
+    """Запускает установщик/патчер GPU backend с правами root и перепроверяет результат."""
+    installer_p = patch_script if patch_script is not None else INSTALL_BACKEND_SCRIPT
+    if not installer_p.is_file():
+        return False, f"Установщик GPU backend не найден: {installer_p}"
+
+    ok, msg = _pkexec(f"bash {shlex.quote(str(installer_p))}")
+    if not ok:
+        return False, msg or "Установщик GPU backend завершился с ошибкой"
+
+    st = check_gpu_backend_status(
+        gpu_script=gpu_script,
+        policy_conf=policy_conf,
+        pm_conf=pm_conf,
+        handles_dst=handles_dst,
+        patch_script=installer_p,
+    )
+    if st.state != "ready":
+        return False, f"Установщик завершился, но backend не готов ({st.state}): {st.detail}"
+    return True, msg or "GPU backend установлен и настроен"
+
+
+def _verify_gpu_action_outcome(action: str | None, mode: str) -> tuple[bool, str]:
+    """Проверяет фактическое состояние dGPU после команды переключения."""
+    if action not in ("sleep", "wake", "policy"):
+        return True, ""
+
+    want_off = (action == "sleep") or (action == "policy" and mode == "force-off")
+    want_on = (action == "wake") or (action == "policy" and mode == "force-on")
+    if not want_off and not want_on:
+        return True, ""
+
+    try:
+        snap = gpu_power_fsm.inspect_dgpu_state(use_fuser=False)
+    except Exception as exc:
+        return False, f"Не удалось подтвердить состояние GPU после переключения: {exc}"
+
+    off_states = {
+        gpu_power_fsm.GpuPowerState.PCI_DEVICE_REMOVED,
+        gpu_power_fsm.GpuPowerState.DRIVER_DETACHED,
+        gpu_power_fsm.GpuPowerState.ACPI_DISABLED,
+    }
+    on_states = {
+        gpu_power_fsm.GpuPowerState.AVAILABLE,
+        gpu_power_fsm.GpuPowerState.IN_USE,
+        gpu_power_fsm.GpuPowerState.RUNTIME_SUSPENDED,
+    }
+
+    if want_off and snap.state not in off_states:
+        return False, f"Конфигурация сохранена, но dGPU не выгружена (фактическое состояние: {snap.state.value})"
+    if want_on and snap.state not in on_states:
+        return False, f"Конфигурация сохранена, но dGPU не активна (фактическое состояние: {snap.state.value})"
+    return True, ""
+
+
+def _write_policy_and_apply(
+    mode: str,
+    tdp_w: int,
+    action: str | None = None,
+    verify_state: bool = True,
+) -> tuple[bool, str]:
+    """Сохраняет /etc/gpu-power-policy.conf и применяет режим/TDP через pkexec с проверкой backend и результата."""
+    if mode not in ("auto", "force-off", "force-on"):
+        return False, f"Некорректный режим политики dGPU: {mode}"
+
+    needs_backend = action in ("sleep", "wake", "policy")
+    if needs_backend:
+        bst = check_gpu_backend_status()
+        if bst.state == "not_installed":
+            return False, f"GPU backend не установлен ({bst.detail}). Сначала нажмите «Установить backend»."
+        if bst.state == "check_failed":
+            return False, f"Не удалось проверить GPU backend: {bst.detail}"
+        if bst.state == "needs_setup":
+            return False, f"GPU backend требует настройки ({bst.detail}). Сначала нажмите «Настроить backend»."
+
+    if action == "tdp" and int(tdp_w) <= 0:
+        return False, "Некорректный лимит TDP (должен быть > 0 Вт)"
+
     cmds = [
+        "set -euo pipefail",
         "cat > /etc/gpu-power-policy.conf <<'EOF'",
         f"MODE={mode}",
         f"TDP_WATTS={int(tdp_w)}",
@@ -371,28 +551,36 @@ def _write_policy_and_apply(mode: str, tdp_w: int, action: str | None = None) ->
         "chmod 644 /etc/gpu-power-policy.conf",
     ]
     if action == "sleep":
-        if GPU_SCRIPT.is_file():
-            cmds.append(f"{GPU_SCRIPT} sleep")
+        cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} sleep")
     elif action == "wake":
-        if GPU_SCRIPT.is_file():
-            cmds.append(f"{GPU_SCRIPT} wake")
+        cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} wake")
         if tdp_w > 0:
-            cmds.append(f"command -v nvidia-smi >/dev/null && nvidia-smi -i 0 -pl {int(tdp_w)} || true")
+            cmds.append(f"if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi -i 0 -pl {int(tdp_w)}; fi")
     elif action == "tdp":
-        if tdp_w > 0:
-            cmds.append(f"nvidia-smi -i 0 -pl {int(tdp_w)}")
+        cmds.append("command -v nvidia-smi >/dev/null 2>&1 || { echo 'nvidia-smi не найден' >&2; exit 1; }")
+        cmds.append(f"nvidia-smi -i 0 -pl {int(tdp_w)}")
     elif action == "policy":
-        if mode == "force-off" and GPU_SCRIPT.is_file():
-            cmds.append(f"{GPU_SCRIPT} sleep")
-        elif mode == "force-on" and GPU_SCRIPT.is_file():
-            cmds.append(f"{GPU_SCRIPT} wake")
+        if mode == "force-off":
+            cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} sleep")
+        elif mode == "force-on":
+            cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} wake")
             if tdp_w > 0:
-                cmds.append(f"command -v nvidia-smi >/dev/null && nvidia-smi -i 0 -pl {int(tdp_w)} || true")
-        elif mode == "auto" and GPU_SCRIPT.is_file():
-            cmds.append(f"{GPU_SCRIPT} auto")
+                cmds.append(f"if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi -i 0 -pl {int(tdp_w)}; fi")
+        elif mode == "auto":
+            cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} auto")
             if tdp_w > 0:
-                cmds.append(f"command -v nvidia-smi >/dev/null && [ -e /dev/nvidia0 ] && nvidia-smi -i 0 -pl {int(tdp_w)} || true")
-    return _pkexec("\n".join(cmds))
+                cmds.append(f"if command -v nvidia-smi >/dev/null 2>&1 && [ -e /dev/nvidia0 ]; then nvidia-smi -i 0 -pl {int(tdp_w)}; fi")
+
+    ok, msg = _pkexec("\n".join(cmds))
+    if not ok:
+        return False, msg or "Команда управления GPU завершилась с ошибкой"
+
+    if verify_state:
+        v_ok, v_msg = _verify_gpu_action_outcome(action, mode)
+        if not v_ok:
+            return False, v_msg
+
+    return True, msg
 
 
 def build_gpu_page(win) -> Adw.PreferencesPage:
@@ -477,44 +665,69 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
     pwr_group = Adw.PreferencesGroup(title="Управление питанием dGPU (загрузка / выгрузка)")
     page.add(pwr_group)
 
-    patch_script = CFG / "theme-hub" / "install-gpu-policy.sh"
-    needs_patch = False
-    if patch_script.is_file():
-        if GPU_SCRIPT.is_file():
-            try:
-                if "gpu-power-policy.conf" not in GPU_SCRIPT.read_text(encoding="utf-8", errors="ignore"):
-                    needs_patch = True
-            except OSError:
-                pass
-        pm_conf = Path("/etc/modprobe.d/nvidia-pm.conf")
-        if pm_conf.is_file():
-            try:
-                if "NVreg_PreserveVideoMemoryAllocations=0" in pm_conf.read_text(encoding="utf-8", errors="ignore"):
-                    needs_patch = True
-            except OSError:
-                pass
-    if needs_patch:
-        patch_row = Adw.ActionRow(
-            title="Активировать политику TDP и защиту NVIDIA от краша после сна",
-            subtitle="Обновляет скрипты и корректный выход dGPU из сна",
-        )
-        patch_btn = Gtk.Button(label="Применить патч", valign=Gtk.Align.CENTER)
-        patch_btn.add_css_class("suggested-action")
+    patch_script = INSTALL_BACKEND_SCRIPT
+    backend_row = Adw.ActionRow(
+        title="Системный GPU backend",
+        subtitle="Проверка состояния…",
+    )
+    backend_row.set_use_markup(False)
+    backend_btn = Gtk.Button(label="Установить backend", valign=Gtk.Align.CENTER)
+    backend_row.add_suffix(backend_btn)
+    pwr_group.add(backend_row)
 
-        def _on_patch(_b):
-            win.show_toast("Обновление системного скрипта gpu-power-state.sh…")
-            def _w():
-                ok, msg = _pkexec(f"bash {shlex.quote(str(patch_script))}")
-                GLib.idle_add(lambda: (
-                    win.show_toast("Системный таймер dGPU обновлён" if ok else f"Ошибка патча: {msg[:70]}"),
-                    patch_row.set_visible(False) if ok else None,
-                    False,
-                )[2])
-            threading.Thread(target=_w, daemon=True).start()
+    def _update_backend_row() -> GpuBackendStatus:
+        bst = check_gpu_backend_status(patch_script=patch_script)
+        backend_btn.remove_css_class("suggested-action")
+        if bst.state == "not_installed":
+            backend_row.set_title("GPU backend не установлен")
+            backend_row.set_subtitle(f"{bst.detail} · требуется для загрузки/выгрузки dGPU и политики питания")
+            backend_btn.set_label("Установить backend")
+            backend_btn.set_sensitive(bst.installer_available)
+            backend_btn.add_css_class("suggested-action")
+        elif bst.state == "needs_setup":
+            backend_row.set_title("GPU backend требует настройки")
+            backend_row.set_subtitle(bst.detail)
+            backend_btn.set_label("Настроить backend")
+            backend_btn.set_sensitive(bst.installer_available)
+            backend_btn.add_css_class("suggested-action")
+        elif bst.state == "check_failed":
+            backend_row.set_title("Не удалось проверить GPU backend")
+            backend_row.set_subtitle(bst.detail)
+            backend_btn.set_label("Повторить проверку")
+            backend_btn.set_sensitive(True)
+        else:
+            backend_row.set_title("GPU backend установлен и готов")
+            backend_row.set_subtitle(bst.detail)
+            backend_btn.set_label("Обновить backend")
+            backend_btn.set_sensitive(bst.installer_available)
+        return bst
 
-        patch_btn.connect("clicked", _on_patch)
-        patch_row.add_suffix(patch_btn)
-        pwr_group.add(patch_row)
+    def _on_backend_btn(_b):
+        cur_bst = check_gpu_backend_status(patch_script=patch_script)
+        if cur_bst.state == "check_failed":
+            new_bst = _update_backend_row()
+            win.show_toast(f"Статус GPU backend: {new_bst.state}")
+            return
+        win.show_toast("Установка / настройка системного GPU backend…")
+        backend_btn.set_sensitive(False)
+
+        def _w():
+            ok, msg = install_gpu_backend(patch_script=patch_script)
+
+            def _after():
+                _update_backend_row()
+                if ok:
+                    win.show_toast("GPU backend установлен и готов к работе")
+                else:
+                    win.show_toast(f"Ошибка установки GPU backend: {msg[:90]}")
+                return False
+
+            GLib.idle_add(_after)
+
+        threading.Thread(target=_w, daemon=True).start()
+
+    backend_btn.connect("clicked", _on_backend_btn)
+    _update_backend_row()
 
     pol_row = Adw.ComboRow(title="Политика работы dGPU")
     pol_row.set_model(Gtk.StringList.new([lbl for _, lbl in POLICY_MODES]))
@@ -804,28 +1017,34 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
         threading.Thread(target=_w, daemon=True).start()
 
     def _do_gpu_action(action: str, new_policy: str | None = None):
-        if new_policy is not None:
-            st["policy_mode"] = new_policy
-            _save_gpu_state(st)
-            updating[0] = True
-            pol_row.set_selected(next((i for i, (k, _) in enumerate(POLICY_MODES) if k == new_policy), 0))
-            updating[0] = False
+        prev_policy = st.get("policy_mode", "auto")
+        target_policy = new_policy if new_policy is not None else prev_policy
 
         def _run_pk():
             win.show_toast("Применяю режим dGPU…")
             def _w():
-                ok, msg = _write_policy_and_apply(st.get("policy_mode", "auto"), int(st.get("tdp_watts", 0)), action=action)
+                ok, msg = _write_policy_and_apply(target_policy, int(st.get("tdp_watts", 0)), action=action)
                 def _after():
                     if ok:
+                        if new_policy is not None:
+                            st["policy_mode"] = new_policy
+                            _save_gpu_state(st)
+                            updating[0] = True
+                            pol_row.set_selected(next((i for i, (k, _) in enumerate(POLICY_MODES) if k == new_policy), 0))
+                            updating[0] = False
                         win.show_toast("dGPU выгружена (0 Вт)" if action == "sleep" else ("dGPU загружена" if action == "wake" else "Политика dGPU обновлена"))
                     else:
-                        win.show_toast(f"Не удалось: {(msg or 'закрыть процессы на dGPU')[:75]}")
+                        updating[0] = True
+                        pol_row.set_selected(next((i for i, (k, _) in enumerate(POLICY_MODES) if k == prev_policy), 0))
+                        updating[0] = False
+                        win.show_toast(f"Ошибка переключения dGPU: {(msg or 'проверьте GPU backend и процессы')[:95]}")
+                    _update_backend_row()
                     _refresh_telemetry()
                     return False
                 GLib.idle_add(_after)
             threading.Thread(target=_w, daemon=True).start()
 
-        if action == "sleep" or new_policy == "force-off":
+        if action == "sleep" or target_policy == "force-off":
             _free_holders_then(_run_pk)
         else:
             _run_pk()

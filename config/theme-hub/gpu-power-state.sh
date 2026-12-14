@@ -25,11 +25,14 @@
 set -u
 export LC_ALL=C
 
-# Переменные GPU_POWER_* нужны только тестам (tests/run-tests.sh).
+# Переменные GPU_POWER_* нужны только тестам (tests/test_gpu_power_state_mock.sh).
 SYSROOT="${GPU_POWER_SYSROOT:-}"
 RUN_DIR="${GPU_POWER_RUN_DIR:-/run}"
 RETRIES="${GPU_POWER_RETRIES:-3}"
 RETRY_DELAY="${GPU_POWER_RETRY_DELAY:-1}"
+WAKE_POLL_DELAY="${GPU_POWER_WAKE_POLL_DELAY:-0.5}"
+PCI_REMOVE_CMD="${GPU_POWER_PCI_REMOVE_CMD:-}"
+PCI_RESCAN_CMD="${GPU_POWER_PCI_RESCAN_CMD:-}"
 
 PCI_DIR="$SYSROOT/sys/bus/pci/devices"
 PS_DIR="$SYSROOT/sys/class/power_supply"
@@ -186,17 +189,39 @@ note_holders() {
 clear_holders_note() { rm -f "$HOLDERS_FILE" 2>/dev/null; }
 
 # ---------------------------------------------------------------- powerd ---
+POWERD_SERVICES=(nvidia-powerd.service nvidia-persistenced.service cardwired.service switcheroo-control.service)
+STOPPED_POWERD_SERVICES=()
+
 stop_powerd() {
+  STOPPED_POWERD_SERVICES=()
   command -v systemctl >/dev/null 2>&1 || return 0
-  for svc in nvidia-powerd.service nvidia-persistenced.service cardwired.service switcheroo-control.service; do
-    systemctl is-active --quiet "$svc" 2>/dev/null \
-      && systemctl stop "$svc" >/dev/null 2>&1
+  local svc
+  for svc in "${POWERD_SERVICES[@]}"; do
+    if systemctl is-active --quiet "$svc" 2>/dev/null; then
+      if systemctl stop "$svc" >/dev/null 2>&1; then
+        STOPPED_POWERD_SERVICES+=("$svc")
+      fi
+    fi
   done
   return 0
 }
+
+restore_stopped_powerd() {  # восстанавливает ТОЛЬКО сервисы, которые были активны до неудачного sleep
+  (( ${#STOPPED_POWERD_SERVICES[@]} )) || return 0
+  command -v systemctl >/dev/null 2>&1 || { STOPPED_POWERD_SERVICES=(); return 0; }
+  local svc
+  for svc in "${STOPPED_POWERD_SERVICES[@]}"; do
+    systemctl is-active --quiet "$svc" 2>/dev/null \
+      || systemctl start --no-block "$svc" >/dev/null 2>&1 || true
+  done
+  STOPPED_POWERD_SERVICES=()
+  return 0
+}
+
 start_powerd() {            # только если ты сам включил службу (enable)
   command -v systemctl >/dev/null 2>&1 || return 0
-  for svc in nvidia-powerd.service nvidia-persistenced.service cardwired.service switcheroo-control.service; do
+  local svc
+  for svc in "${POWERD_SERVICES[@]}"; do
     systemctl is-enabled --quiet "$svc" 2>/dev/null || continue
     systemctl is-active --quiet "$svc" 2>/dev/null \
       || systemctl start --no-block "$svc" >/dev/null 2>&1
@@ -231,9 +256,54 @@ set_power_limit() {         # лимит мощности GPU (уважает TD
   return 0
 }
 
+# Проверяем, занята ли PCI audio function (class 0x04*, например HDMI/DP аудио NVIDIA)
+audio_function_busy() {
+  local d card_dir card_num
+  local -a snd_nodes=()
+  for d in $(nv_functions); do
+    [[ -r "$d/class" && "$(<"$d/class")" == 0x04* ]] || continue
+    for card_dir in "$d"/sound/card*; do
+      [[ -d "$card_dir" ]] || continue
+      card_num="${card_dir##*card}"
+      local sn
+      for sn in "$SYSROOT"/dev/snd/pcmC"${card_num}"* "$SYSROOT"/dev/snd/controlC"${card_num}" "$SYSROOT"/dev/snd/hwC"${card_num}"*; do
+        [[ -e "$sn" ]] && snd_nodes+=("$sn")
+      done
+    done
+  done
+  (( ${#snd_nodes[@]} )) || return 1
+  command -v fuser >/dev/null 2>&1 || return 2
+  local out rc=0
+  out="$(fuser "${snd_nodes[@]}" 2>/dev/null)" || rc=$?
+  if (( rc == 0 )) && [[ -n "$out" ]]; then
+    printf '%s\n' "$out" | grep -oE '[0-9]+' | sort -un
+    return 0
+  elif (( rc == 1 )); then
+    return 1
+  fi
+  return 2
+}
+
+pci_remove_device() {
+  local d="$1"
+  if [[ -n "$PCI_REMOVE_CMD" ]]; then
+    "$PCI_REMOVE_CMD" "$d"
+  else
+    timeout 20 bash -c 'echo 1 > "$1"' _ "$d/remove" 2>/dev/null
+  fi
+}
+
+pci_rescan_bus() {
+  if [[ -n "$PCI_RESCAN_CMD" ]]; then
+    "$PCI_RESCAN_CMD"
+  else
+    echo 1 > "$SYSROOT/sys/bus/pci/rescan" 2>/dev/null
+  fi
+}
+
 # --------------------------------------------------------------- выключить -
 sleep_gpu() {
-  local pids d state
+  local pids d state audio_pids audio_rc
   state="$(gpu_state)"
   [[ "$state" == absent ]] && { clear_holders_note; return 0; }
 
@@ -245,11 +315,26 @@ sleep_gpu() {
 
   stop_powerd
 
+  # Проверяем PCI audio function (HDMI/DP аудио контроллер NVIDIA)
+  audio_rc=0
+  audio_pids="$(audio_function_busy)" || audio_rc=$?
+  if (( audio_rc == 0 )); then
+    # shellcheck disable=SC2086
+    log "не могу выключить dGPU — занята PCI audio function: $(describe_holders $audio_pids)"
+    restore_stopped_powerd
+    return 1
+  elif (( audio_rc == 2 )); then
+    log "проверка PCI audio function неполная (ошибка fuser) — отключать карту небезопасно, отмена"
+    restore_stopped_powerd
+    return 1
+  fi
+
   if any_nv_module; then
     local hrc=0
     pids="$(gpu_holders)" || hrc=$?
     if (( hrc != 0 )); then
       log "проверка процессов-держателей dGPU неполная (код $hrc) — отключать карту небезопасно, отмена"
+      restore_stopped_powerd
       return 1
     fi
     if [[ -n "$pids" ]]; then
@@ -259,12 +344,14 @@ sleep_gpu() {
       pids="$(gpu_holders)" || hrc=$?
       if (( hrc != 0 )); then
         log "повторная проверка процессов-держателей dGPU неполная (код $hrc) — отмена"
+        restore_stopped_powerd
         return 1
       fi
     fi
     if [[ -n "$pids" ]]; then
       # shellcheck disable=SC2086
       note_holders "$(describe_holders $pids)"
+      restore_stopped_powerd
       return 1
     fi
     for m in "${UNLOAD_ORDER[@]}"; do
@@ -273,6 +360,7 @@ sleep_gpu() {
     if any_nv_module; then
       log "драйвер не выгружается (занят): $(awk '/^nvidia/{printf "%s(%s) ", $1, $3}' "$MODULES_FILE" 2>/dev/null)"
       modprobe nvidia_drm >/dev/null 2>&1; modprobe nvidia_uvm >/dev/null 2>&1   # вернуть как было
+      restore_stopped_powerd
       return 1
     fi
   fi
@@ -280,14 +368,23 @@ sleep_gpu() {
   local rc=0
   for d in $(nv_functions); do
     echo auto > "$d/power/control" 2>/dev/null
-    timeout 20 bash -c 'echo 1 > "$1"' _ "$d/remove" 2>/dev/null \
+    pci_remove_device "$d" \
       || { log "не удалось снять ${d##*/} с шины"; rc=1; }
   done
+  if (( rc != 0 )) || [[ "$(gpu_state)" != absent ]]; then
+    log "ошибка снятия dGPU с шины PCI — выполняю восстановление драйвера и шины"
+    pci_rescan_bus || true
+    modprobe nvidia_drm >/dev/null 2>&1 || true
+    modprobe nvidia_uvm >/dev/null 2>&1 || true
+    restore_stopped_powerd
+    return 1
+  fi
+  STOPPED_POWERD_SERVICES=()
   rm -f "$PL_FLAG" 2>/dev/null
   clear_holders_note
   CHANGED=1
-  [[ "$(gpu_state)" == absent ]] && log "dGPU выключена и снята с шины PCI (0 Вт)"
-  return "$rc"
+  log "dGPU выключена и снята с шины PCI (0 Вт)"
+  return 0
 }
 
 # ---------------------------------------------------------------- включить -
@@ -297,10 +394,10 @@ wake_gpu() {
 
   if [[ "$state" == absent ]]; then
     log "dGPU нет на шине — пересканирую PCI"
-    echo 1 > "$SYSROOT/sys/bus/pci/rescan" 2>/dev/null
+    pci_rescan_bus
     for i in 1 2 3 4 5 6 7 8 9 10; do
       nv_gpu >/dev/null && break
-      sleep 0.5
+      sleep "$WAKE_POLL_DELAY"
     done
     if ! nv_gpu >/dev/null; then
       log "после rescan карта не появилась"

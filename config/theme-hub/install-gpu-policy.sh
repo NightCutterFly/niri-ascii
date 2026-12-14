@@ -5,26 +5,29 @@
 # Безопасно и идемпотентно: создаёт резервную копию .bak-pre-policy.
 set -euo pipefail
 
-TARGET="/usr/local/bin/gpu-power-state.sh"
-POLICY_CONF="/etc/gpu-power-policy.conf"
+TARGET="${GPU_POLICY_TARGET:-/usr/local/bin/gpu-power-state.sh}"
+POLICY_CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
+SHARE_DIR="${GPU_POLICY_SHARE_DIR:-/usr/local/share/niri-ascii}"
+PM_CONF="${GPU_POLICY_PM_CONF:-/etc/modprobe.d/nvidia-pm.conf}"
 
-if [[ $EUID -ne 0 ]]; then
+if [[ "${GPU_POLICY_SKIP_ROOT_CHECK:-0}" != "1" && $EUID -ne 0 ]]; then
   echo "Запустите скрипт с правами root: sudo $0" >&2
   exit 1
 fi
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SRC_DIR/gpu_handles.py" ]]; then
-  install -d -m 0755 /usr/local/share/niri-ascii
-  install -m 0755 "$SRC_DIR/gpu_handles.py" /usr/local/share/niri-ascii/gpu_handles.py
+  install -d -m 0755 "$SHARE_DIR"
+  install -m 0755 "$SRC_DIR/gpu_handles.py" "$SHARE_DIR/gpu_handles.py"
 fi
 if [[ ! -f "$TARGET" ]]; then
   if [[ -f "$SRC_DIR/gpu-power-state.sh" ]]; then
+    install -d -m 0755 "$(dirname "$TARGET")"
     install -m 755 "$SRC_DIR/gpu-power-state.sh" "$TARGET"
     echo "OK: установлен $TARGET из $SRC_DIR/gpu-power-state.sh"
   else
-    echo "Файл $TARGET не найден — пропуск." >&2
-    exit 0
+    echo "Ошибка: исходный скрипт $SRC_DIR/gpu-power-state.sh не найден, установка $TARGET невозможна." >&2
+    exit 1
   fi
 fi
 
@@ -182,6 +185,7 @@ chmod 755 "$TARGET"
 bash -n "$TARGET"
 
 if [[ ! -f "$POLICY_CONF" ]]; then
+  install -d -m 0755 "$(dirname "$POLICY_CONF")"
   cat > "$POLICY_CONF" <<'EOF'
 # Управляется из Theme Hub -> Видеокарта (dGPU)
 MODE=auto
@@ -193,7 +197,7 @@ fi
 echo "OK: $TARGET обновлён и теперь учитывает $POLICY_CONF (MODE + TDP_WATTS)."
 
 # Включаем сохранение VRAM NVIDIA при сне/гибернации (предотвращает Xid 31 / Xid 154 после выхода из сна)
-PM_CONF="/etc/modprobe.d/nvidia-pm.conf"
+install -d -m 0755 "$(dirname "$PM_CONF")"
 if [[ -f "$PM_CONF" ]]; then
   if grep -q 'NVreg_PreserveVideoMemoryAllocations=0' "$PM_CONF"; then
     sed -i 's/NVreg_PreserveVideoMemoryAllocations=0/NVreg_PreserveVideoMemoryAllocations=1/g' "$PM_CONF"
@@ -210,9 +214,10 @@ EOF
   echo "OK: создан $PM_CONF (NVreg_PreserveVideoMemoryAllocations=1)."
 fi
 
-if command -v systemctl >/dev/null 2>&1; then
+if [[ "${GPU_POLICY_SKIP_SYSTEMCTL:-0}" != "1" ]] && command -v systemctl >/dev/null 2>&1; then
   for svc in nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service; do
-    if systemctl list-unit-files "$svc" --no-legend 2>/dev/null | grep -q "$svc"; then
+    unit_out="$(systemctl list-unit-files "$svc" --no-legend 2>/dev/null || true)"
+    if grep -q "$svc" <<< "$unit_out"; then
       systemctl enable "$svc" >/dev/null 2>&1 && echo "OK: включена служба $svc" || true
     fi
   done
