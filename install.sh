@@ -10,6 +10,26 @@ KEEP_TMP=""
 BACKUP_CREATED=0
 ROLLED_BACK=0
 MODIFIED_CONFIG_DIRS=()
+MODIFIED_USER_FILES=()
+MODIFIED_USER_FILES_EXISTED=()
+
+track_user_file() {
+  local rel="$1"
+  local existing
+  for existing in "${MODIFIED_USER_FILES[@]}"; do
+    [[ "$existing" == "$rel" ]] && return 0
+  done
+  local abs="$HOME/$rel"
+  if [[ -e "$abs" || -L "$abs" ]]; then
+    mkdir -p "$BACKUP_DIR/files/$(dirname "$rel")"
+    cp -a "$abs" "$BACKUP_DIR/files/$rel"
+    MODIFIED_USER_FILES+=("$rel")
+    MODIFIED_USER_FILES_EXISTED+=(1)
+  else
+    MODIFIED_USER_FILES+=("$rel")
+    MODIFIED_USER_FILES_EXISTED+=(0)
+  fi
+}
 
 rollback_installed_configs() {
   local reason="${1:-unknown error}"
@@ -17,11 +37,11 @@ rollback_installed_configs() {
   ROLLED_BACK=1
   echo "" >&2
   echo "ERROR: $reason" >&2
-  if (( BACKUP_CREATED == 0 )) || [[ "${#MODIFIED_CONFIG_DIRS[@]}" -eq 0 ]]; then
-    echo "No ~/.config directories were modified." >&2
+  if (( BACKUP_CREATED == 0 )) || { [[ "${#MODIFIED_CONFIG_DIRS[@]}" -eq 0 ]] && [[ "${#MODIFIED_USER_FILES[@]}" -eq 0 ]]; }; then
+    echo "No user configs or files were modified." >&2
     return 0
   fi
-  echo "Rolling back modified ~/.config directories..." >&2
+  echo "Rolling back modified ~/.config directories and tracked user files..." >&2
   local d restored=() removed=()
   for d in "${MODIFIED_CONFIG_DIRS[@]}"; do
     if [[ -e "$BACKUP_DIR/$d" || -L "$BACKUP_DIR/$d" ]]; then
@@ -33,12 +53,34 @@ rollback_installed_configs() {
       removed+=("$HOME/.config/$d")
     fi
   done
+  local i rel abs existed touched_desktop=0
+  for i in "${!MODIFIED_USER_FILES[@]}"; do
+    rel="${MODIFIED_USER_FILES[$i]}"
+    existed="${MODIFIED_USER_FILES_EXISTED[$i]}"
+    abs="$HOME/$rel"
+    [[ "$rel" == .local/share/applications/* ]] && touched_desktop=1
+    if [[ "$existed" == "1" ]]; then
+      if [[ -e "$BACKUP_DIR/files/$rel" || -L "$BACKUP_DIR/files/$rel" ]]; then
+        mkdir -p "$(dirname "$abs")"
+        rm -f "$abs"
+        cp -a "$BACKUP_DIR/files/$rel" "$abs"
+        restored+=("$abs")
+      fi
+    else
+      rm -f "$abs"
+      removed+=("$abs")
+    fi
+  done
+  if (( touched_desktop == 1 )) && command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+  fi
   if [[ "${#restored[@]}" -gt 0 ]]; then
     echo "Restored from $BACKUP_DIR: ${restored[*]}" >&2
   fi
   if [[ "${#removed[@]}" -gt 0 ]]; then
-    echo "Removed newly created incomplete directories (no prior config existed): ${removed[*]}" >&2
+    echo "Removed newly created installer files/directories (no prior version existed): ${removed[*]}" >&2
   fi
+  echo "Note: rollback covers managed ~/.config dirs and installer-managed files in ~/.local/{bin,lib,share/applications} and ~/.config/wireplumber/; it does NOT remove system packages, revert 'input' group membership, or delete user media/cache folders." >&2
 }
 
 # shellcheck disable=SC2329  # invoked indirectly via trap
@@ -292,26 +334,31 @@ chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
 for bin_name in gpu-run xbox360-run vpn-run niri-debug-report; do
   if [[ -f "$REPO_DIR/$bin_name" ]]; then
     mkdir -p "$HOME/.local/bin"
+    track_user_file ".local/bin/$bin_name"
     install -m 755 "$REPO_DIR/$bin_name" "$HOME/.local/bin/$bin_name"
   fi
 done
 
 if [[ -f "$REPO_DIR/config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" ]]; then
   mkdir -p "$HOME/.config/wireplumber/wireplumber.conf.d"
+  track_user_file ".config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf"
   install -m 644 "$REPO_DIR/config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" \
     "$HOME/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf"
 fi
 
 if [[ -f "$REPO_DIR/theme-hub.desktop" ]]; then
+  track_user_file ".local/share/applications/theme-hub.desktop"
   sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/theme-hub.desktop" > "$HOME/.local/share/applications/theme-hub.desktop"
 fi
 if [[ -f "$REPO_DIR/niri-welcome.desktop" ]]; then
+  track_user_file ".local/share/applications/niri-welcome.desktop"
   sed "s|__USER_HOME__|$HOME|g" "$REPO_DIR/niri-welcome.desktop" > "$HOME/.local/share/applications/niri-welcome.desktop"
 fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
 if [[ -f "$REPO_DIR/telegram-prefer-webkit41.c" ]] && command -v gcc >/dev/null 2>&1; then
   mkdir -p "$HOME/.local/lib"
+  track_user_file ".local/lib/telegram-prefer-webkit41.so"
   gcc -shared -fPIC -O2 "$REPO_DIR/telegram-prefer-webkit41.c" -o "$HOME/.local/lib/telegram-prefer-webkit41.so" -ldl 2>/dev/null || true
 fi
 

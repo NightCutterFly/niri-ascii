@@ -124,14 +124,25 @@ TRAP_OUT="$(HOME="$HOME2" bash -c '
 grep -q "RECOVERY_DIR=$HOME2/.config-backup-test-recovery" <<< "$TRAP_OUT" || { echo "FAIL 5: recovery trap did not emit backup path"; exit 1; }
 echo "PASS 5: mid-install failure trap cleans temp dir and prints recovery path"
 
-# 6. Invalid Niri config -> automatic transactional rollback of ALL modified configs, unrelated user files untouched
+# 6. Invalid Niri config -> automatic rollback of ~/.config AND tracked non-config files, user files untouched
 MOCK6="$TMP_ROOT/mock6"
 HOME6="$TMP_ROOT/home6"
 setup_mock_bin "$MOCK6"
-mkdir -p "$HOME6/.config/niri" "$HOME6/.config/kitty" "$HOME6/.config/unrelated-app"
+mkdir -p \
+  "$HOME6/.config/niri" \
+  "$HOME6/.config/kitty" \
+  "$HOME6/.config/unrelated-app" \
+  "$HOME6/.config/wireplumber/wireplumber.conf.d" \
+  "$HOME6/.local/bin" \
+  "$HOME6/.local/share/applications"
 echo "ORIG_NIRI_CFG" > "$HOME6/.config/niri/config.kdl"
 echo "ORIG_KITTY_CFG" > "$HOME6/.config/kitty/kitty.conf"
 echo "UNRELATED_USER_FILE" > "$HOME6/.config/unrelated-app/keep.conf"
+echo "ORIG_GPU_RUN" > "$HOME6/.local/bin/gpu-run"
+echo "USER_CUSTOM_TOOL" > "$HOME6/.local/bin/my-custom-tool"
+echo "ORIG_WP_CONF" > "$HOME6/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf"
+echo "USER_BT_CONF" > "$HOME6/.config/wireplumber/wireplumber.conf.d/bluetooth-quality.conf"
+echo "ORIG_TH_DESKTOP" > "$HOME6/.local/share/applications/theme-hub.desktop"
 cat > "$MOCK6/niri" <<'SH'
 #!/usr/bin/env bash
 echo "fatal syntax error in config.kdl" >&2
@@ -146,16 +157,24 @@ set -e
 [[ "$RC6" -ne 0 ]] || { echo "FAIL 6: expected non-zero exit on invalid niri config"; exit 1; }
 [[ "$(cat "$HOME6/.config/niri/config.kdl")" == "ORIG_NIRI_CFG" ]] || { echo "FAIL 6: niri/config.kdl not rolled back"; exit 1; }
 [[ "$(cat "$HOME6/.config/kitty/kitty.conf")" == "ORIG_KITTY_CFG" ]] || { echo "FAIL 6: kitty/kitty.conf not rolled back"; exit 1; }
+[[ "$(cat "$HOME6/.local/bin/gpu-run")" == "ORIG_GPU_RUN" ]] || { echo "FAIL 6: ~/.local/bin/gpu-run not restored"; exit 1; }
+[[ "$(cat "$HOME6/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf")" == "ORIG_WP_CONF" ]] || { echo "FAIL 6: wireplumber conf not restored"; exit 1; }
+[[ "$(cat "$HOME6/.local/share/applications/theme-hub.desktop")" == "ORIG_TH_DESKTOP" ]] || { echo "FAIL 6: theme-hub.desktop not restored"; exit 1; }
+[[ ! -e "$HOME6/.local/bin/niri-debug-report" ]] || { echo "FAIL 6: newly created niri-debug-report was not removed on rollback"; exit 1; }
+[[ ! -e "$HOME6/.local/share/applications/niri-welcome.desktop" ]] || { echo "FAIL 6: newly created niri-welcome.desktop was not removed on rollback"; exit 1; }
 [[ "$(cat "$HOME6/.config/unrelated-app/keep.conf")" == "UNRELATED_USER_FILE" ]] || { echo "FAIL 6: unrelated user file touched"; exit 1; }
-grep -q "Rolling back modified ~/.config directories" <<< "$OUT6" || { echo "FAIL 6: missing rollback message"; exit 1; }
-echo "PASS 6: invalid niri config triggered full transactional rollback and preserved unrelated files"
+[[ "$(cat "$HOME6/.local/bin/my-custom-tool")" == "USER_CUSTOM_TOOL" ]] || { echo "FAIL 6: user bin tool touched"; exit 1; }
+[[ "$(cat "$HOME6/.config/wireplumber/wireplumber.conf.d/bluetooth-quality.conf")" == "USER_BT_CONF" ]] || { echo "FAIL 6: user wireplumber file touched"; exit 1; }
+grep -q "Rolling back modified ~/.config directories and tracked user files" <<< "$OUT6" || { echo "FAIL 6: missing rollback message"; exit 1; }
+echo "PASS 6: invalid niri config rolled back ~/.config + tracked user files and preserved user data"
 
-# 7. apply.py failure -> automatic rollback and non-zero exit
+# 7. apply.py failure -> automatic rollback of ~/.config + non-config files and non-zero exit
 MOCK7="$TMP_ROOT/mock7"
 HOME7="$TMP_ROOT/home7"
 setup_mock_bin "$MOCK7"
-mkdir -p "$HOME7/.config/niri"
+mkdir -p "$HOME7/.config/niri" "$HOME7/.local/bin"
 echo "ORIG_BEFORE_APPLY_FAIL" > "$HOME7/.config/niri/config.kdl"
+echo "ORIG_GPU_RUN_7" > "$HOME7/.local/bin/gpu-run"
 cat > "$MOCK7/python3" <<'SH'
 #!/usr/bin/env bash
 if [[ "${1:-}" == *"apply.py" ]]; then
@@ -172,18 +191,26 @@ RC7=$?
 set -e
 [[ "$RC7" -ne 0 ]] || { echo "FAIL 7: expected non-zero exit on apply.py failure"; exit 1; }
 [[ "$(cat "$HOME7/.config/niri/config.kdl")" == "ORIG_BEFORE_APPLY_FAIL" ]] || { echo "FAIL 7: config.kdl not rolled back on apply.py failure"; exit 1; }
-grep -q "Rolling back modified ~/.config directories" <<< "$OUT7" || { echo "FAIL 7: missing rollback message"; exit 1; }
-echo "PASS 7: apply.py failure triggered full rollback and non-zero exit"
+[[ "$(cat "$HOME7/.local/bin/gpu-run")" == "ORIG_GPU_RUN_7" ]] || { echo "FAIL 7: gpu-run not restored on apply.py failure"; exit 1; }
+[[ ! -e "$HOME7/.local/bin/vpn-run" ]] || { echo "FAIL 7: newly created vpn-run not removed on apply.py failure"; exit 1; }
+[[ ! -e "$HOME7/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" ]] || { echo "FAIL 7: newly created wireplumber conf not removed on apply.py failure"; exit 1; }
+grep -q "Rolling back modified ~/.config directories and tracked user files" <<< "$OUT7" || { echo "FAIL 7: missing rollback message"; exit 1; }
+echo "PASS 7: apply.py failure rolled back ~/.config + tracked user files and exited non-zero"
 
-# 8. First-time install (no prior ~/.config/niri) with invalid niri config -> removes newly created incomplete dirs
+# 8. First-time install (no prior configs/files) with invalid niri config -> removes newly created managed dirs & files
 HOME8="$TMP_ROOT/home8"
-mkdir -p "$HOME8/.config/unrelated-app"
+mkdir -p "$HOME8/.config/unrelated-app" "$HOME8/.local/bin"
 echo "KEEP_ME" > "$HOME8/.config/unrelated-app/keep.conf"
+echo "KEEP_BIN" > "$HOME8/.local/bin/user-script"
 set +e
 printf 'n\n' | HOME="$HOME8" PATH="$MOCK6" WAYLAND_DISPLAY="" /usr/bin/bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
 RC8=$?
 set -e
 [[ "$RC8" -ne 0 ]] || { echo "FAIL 8: expected non-zero exit"; exit 1; }
 [[ ! -d "$HOME8/.config/niri" ]] || { echo "FAIL 8: incomplete fresh niri dir was not cleaned up"; exit 1; }
+[[ ! -e "$HOME8/.local/bin/gpu-run" ]] || { echo "FAIL 8: newly created gpu-run was not cleaned up"; exit 1; }
+[[ ! -e "$HOME8/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf" ]] || { echo "FAIL 8: newly created wireplumber conf was not cleaned up"; exit 1; }
+[[ ! -e "$HOME8/.local/share/applications/theme-hub.desktop" ]] || { echo "FAIL 8: newly created desktop file was not cleaned up"; exit 1; }
 [[ "$(cat "$HOME8/.config/unrelated-app/keep.conf")" == "KEEP_ME" ]] || { echo "FAIL 8: unrelated user file touched"; exit 1; }
-echo "PASS 8: failed first-time install cleaned up incomplete managed dirs without touching user files"
+[[ "$(cat "$HOME8/.local/bin/user-script")" == "KEEP_BIN" ]] || { echo "FAIL 8: unrelated user bin touched"; exit 1; }
+echo "PASS 8: failed first-time install cleaned up managed dirs and tracked user files without touching user data"
