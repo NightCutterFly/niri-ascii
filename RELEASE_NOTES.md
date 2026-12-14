@@ -1,6 +1,6 @@
-# Niri ASCII Desktop `v0.1.0-alpha.1` (Alpha Pre-Release)
+# Niri ASCII Desktop `v0.1.0-alpha.2` (Alpha Pre-Release)
 
-> **Alpha Disclaimer:** Published as the first public Alpha pre-release (`v0.1.0-alpha.1`, commit `2eb43af`, `2026-12-13`). Configuration schemas, layouts, installer/updater flows, and helper scripts may change before `1.0`. Always back up important files before installing.
+> **Alpha Disclaimer:** Alpha pre-release (`v0.1.0-alpha.2`, `2026-12-14`). Configuration schemas, layouts, installer/updater flows, and helper scripts may change before `1.0`. Always back up important files before installing.
 
 ## What is Niri ASCII Desktop?
 **Niri ASCII Desktop** is a Wayland desktop environment configuration and tooling suite built around **Niri**, **Eww**, **Rofi**, **SwayNC**, **Kitty**, a native C ASCII session lockscreen (`ascii-lock`), and a bilingual (English / Russian) **GTK4 / Libadwaita Control Center (Theme Hub)**.
@@ -25,13 +25,13 @@
 
 ## Installation
 ```bash
-git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
+git clone --branch v0.1.0-alpha.2 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
 ```
-`install.sh` runs a dependency preflight check **before** touching `~/.config`, backs up existing managed configs to `~/.config-backup-<timestamp>-<pid>`, and preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`).
+`install.sh` runs a dependency preflight check **before** touching `~/.config`, backs up existing managed configs and tracked user files to `~/.config-backup-<timestamp>-<pid>`, preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`), and rolls back managed `~/.config/*` dirs plus tracked files in `~/.local/{bin,lib,share/applications}` and `~/.config/wireplumber/` on failure.
 
 ## Updating & Recovery
-- **Upgrade to a new tag:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull`
-- **Roll back to a previous tag:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull`
+- **Upgrade from `v0.1.0-alpha.1`:** `TAG=v0.1.0-alpha.2 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull`
+- **Roll back to `v0.1.0-alpha.1`:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull`
 - **Manual config restore:** `cp -a ~/.config-backup-<timestamp>-<pid>/. ~/.config/`
 - **Greetd Display Manager rollback (if manually enabled):** `sudo ~/.config/ascii-lock/install-login.sh --restore` (or explicit `sudo ~/.config/ascii-lock/install-login.sh --restore-dm <sddm.service|gdm.service|lightdm.service|ly.service|none>`); applies after reboot.
 - *Note:* Rolling back restores dotfiles/configs/scripts only; it does **not** downgrade system packages or GPU drivers.

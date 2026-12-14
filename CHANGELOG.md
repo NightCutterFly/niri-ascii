@@ -2,7 +2,19 @@
 
 All notable changes to **Niri ASCII Desktop** are documented in this file.
 
-## [0.1.0-alpha.1] - Unreleased
+## [0.1.0-alpha.2] - 2026-12-14
+
+### Added
+- **Rofi Custom App Picker (`config/rofi/scripts/top-apps.py`):** Added "Найти приложение" tile directly in Rofi (`TOP` & manage menu) supporting manual path entry and graphical file picker (creating `~/.local/share/applications/niri-custom-*.desktop` and pinning automatically).
+- **Theme Hub VPN App List (`config/theme-hub/vpn_page.py`):** Full recursive `.desktop` scanning across user, system, Flatpak, and Snap directories, live Refresh button, "+ По пути…" custom app adder, and "Показать все" toggle.
+
+### Security & Fixes
+- **GPU Backend Detection & Installation (`gpu_page.py`, `install-gpu-policy.sh`, `gpu-policy-helper.sh`):** Explicit 4-state backend status (`not_installed`, `needs_setup`, `ready`, `check_failed`), manual installation/setup action from Theme Hub, removal of silent `|| true` / `exit 0` masking, and post-action verification against actual GPU state to prevent false success reports (`tests/test_gpu_backend_install.py`, 9/9 OK).
+- **Production GPU Lifecycle & Service Restoration (`gpu-power-state.sh`):** Added PCI audio function (`0x04*`) occupancy check before dGPU sleep, automatic PCI rescan + driver reload recovery on PCI remove failure, and exact restoration of only previously active GPU services on failed sleep (`tests/test_gpu_power_state_mock.sh`, 14/14 PASS).
+- **Bounded Installer Rollback (`install.sh`):** Extended rollback to track and restore/clean installer-managed files outside `~/.config` (`~/.local/{bin,lib,share/applications}`, `~/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf`) while documenting explicit rollback boundaries.
+- **Release Documentation Alignment:** Synchronized `README.md`, `KNOWN_ISSUES.md`, `RELEASE_NOTES.md`, and `RELEASE_READINESS.md` with actual release status, CI runs, and Greetd caveats.
+
+## [0.1.0-alpha.1] - 2026-12-13
 
 ### Added
 - **Desktop Layouts & Themes:** 6 desktop layouts (`Floating Islands`, `Bottom Taskbar (Windows)`, `Cyber Tiling`, `Dynamic Island Capsules`, `CRT Terminal (ASCII)`, `Cyber-Glass (ASCII)`) and built-in color themes in `config/theme-hub/`.
