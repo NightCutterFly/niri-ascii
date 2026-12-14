@@ -1,6 +1,6 @@
-# Niri ASCII Desktop `v0.1.0-alpha.1` (Pre-Release Draft)
+# Niri ASCII Desktop `v0.1.0-alpha.1` (Alpha Pre-Release)
 
-> **Alpha Disclaimer:** This is the first public Alpha pre-release (`v0.1.0-alpha.1`). Configuration schemas, layouts, installer/updater flows, and helper scripts may change before `1.0`. Always back up important files before installing.
+> **Alpha Disclaimer:** Published as the first public Alpha pre-release (`v0.1.0-alpha.1`, commit `2eb43af`, `2026-12-13`). Configuration schemas, layouts, installer/updater flows, and helper scripts may change before `1.0`. Always back up important files before installing.
 
 ## What is Niri ASCII Desktop?
 **Niri ASCII Desktop** is a Wayland desktop environment configuration and tooling suite built around **Niri**, **Eww**, **Rofi**, **SwayNC**, **Kitty**, a native C ASCII session lockscreen (`ascii-lock`), and a bilingual (English / Russian) **GTK4 / Libadwaita Control Center (Theme Hub)**.
@@ -33,12 +33,17 @@ git clone --branch v0.1.0-alpha.1 https://github.com/NightCutterFly/niri-ascii.g
 - **Upgrade to a new tag:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull`
 - **Roll back to a previous tag:** `TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull`
 - **Manual config restore:** `cp -a ~/.config-backup-<timestamp>-<pid>/. ~/.config/`
+- **Greetd Display Manager rollback (if manually enabled):** `sudo ~/.config/ascii-lock/install-login.sh --restore` (or explicit `sudo ~/.config/ascii-lock/install-login.sh --restore-dm <sddm.service|gdm.service|lightdm.service|ly.service|none>`); applies after reboot.
 - *Note:* Rolling back restores dotfiles/configs/scripts only; it does **not** downgrade system packages or GPU drivers.
 
-## Experimental / Disabled in Alpha & Known Limitations
-- **Greetd Display Manager integration is disabled in `v0.1.0-alpha.1`** (`install.sh`, `install-login.sh`, and Theme Hub → Lock & Login) until full Display Manager state backup/restore is implemented. Active-session ASCII Lock (`Mod + Alt + L`) works normally.
+## Experimental Features & Known Limitations
+- **Experimental / Optional Greetd Display Manager Integration:**
+  - **Enabled by default:** Active-session ASCII Lock (`Mod + Alt + L`) only. `install.sh` does **not** install, enable, or modify `greetd.service` or your existing Display Manager.
+  - **Manual opt-in:** Available manually via *Theme Hub → Lock & Login* (confirmation dialog, default action Cancel) or `sudo ~/.config/ascii-lock/install-login.sh` (interactive `[y/N]` prompt).
+  - **Backup & rollback:** Creates a one-time state snapshot and file backup in `/var/lib/ascii-lock/restore/` (`manifest.env` + `files/`), attempts automatic rollback on mid-install errors, and provides `--restore` / `--restore-dm <unit|none>` (changes take effect after reboot).
+  - **Support caveat:** Verified only in isolated mock tests (`tests/test_install_login_restore.sh`, 7/7 PASS); real-hardware reboot across arbitrary Display Manager setups is not guaranteed.
 - **Hybrid GPU power management** (`NVIDIA`/`AMD`/`Intel`) depends on vendor drivers, kernel PCI power control, and laptop firmware; untested hardware combinations are not guaranteed.
-- See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for the full list of limitations.
+- See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) and [RELEASE_READINESS.md](RELEASE_READINESS.md) for the full list of limitations and test coverage.
 
 ## Reporting Bugs
 Use the GitHub Bug Report form (`.github/ISSUE_TEMPLATE/bug_report.yml`) and optionally attach output from `niri-debug-report` after **manually reviewing** the generated file for any remaining private data.
