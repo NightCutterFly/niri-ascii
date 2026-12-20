@@ -60,6 +60,14 @@ else
   fi
   rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/eww-server_* 2>/dev/null || true
 
+  # Защита от краша eww ("second time provided was later than self") при сбитых системных часах
+  # (например, dual-boot с Windows): сбрасываем mtime только у файлов, чья дата в будущем.
+  _ts_ref="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/.eww-now.XXXXXX" 2>/dev/null || true)"
+  if [[ -n "$_ts_ref" ]]; then
+    find "$CFG" "$HOME/.cache/eww" -maxdepth 3 -newer "$_ts_ref" -exec touch -c -r "$_ts_ref" {} + 2>/dev/null || true
+    rm -f "$_ts_ref"
+  fi
+
   # Один процесс: сам поднимет демон и откроет bar без IPC-гонки.
   # Важно: закрываем fd 9 (9>&-), иначе демон унаследует flock.
   timeout 5 eww open bar >/dev/null 2>&1 </dev/null 9>&- || true
