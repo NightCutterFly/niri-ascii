@@ -2109,15 +2109,25 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
         ss_modes = [
             ("hybrid", "Гибрид: заставка (процедурная) → видео ASCII Lock при блокировке"),
-            ("proc", "Только процедурные анимации (салют, звёзды, огонь, бублик, волны)"),
+            ("proc", "Только процедурные анимации (15 эффектов в реальном времени)"),
             ("lock", "Как на экране блокировки (Mod+Alt+L), но без ввода пароля"),
         ]
         ss_anims = [
             ("fireworks", "🎆 Салют (Fireworks)"),
+            ("matrix", "💚 Матрица (Matrix Rain)"),
             ("starfield", "🌌 Звёздный варп (Starfield)"),
+            ("blackhole", "🕳️ Чёрная дыра (Black Hole)"),
+            ("galaxy", "🪐 Спиральная галактика (Spiral Galaxy)"),
+            ("aurora", "🌠 Северное сияние (Aurora Borealis)"),
             ("ascii-fire", "🔥 Огонь (ASCII Fire)"),
             ("ascii-donut", "🍩 3D-бублик (Spinning Donut)"),
+            ("cube3d", "🧊 3D-куб (Rotating Cube)"),
+            ("tunnel", "🌀 Гипертуннель (Cyber Tunnel)"),
             ("crt-waves", "🌊 Неоновые волны (CRT Plasma)"),
+            ("metaballs", "🫧 Метасферы (Neon Metaballs)"),
+            ("rain", "🌧️ Ночной дождь (Neon Rain & Ripples)"),
+            ("dna", "🧬 Спираль ДНК (DNA Double Helix)"),
+            ("boids", "🐦 Неоновая стая (Flocking Boids)"),
             ("random", "🎲 Случайная при каждом запуске"),
         ]
 
