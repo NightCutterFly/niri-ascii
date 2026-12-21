@@ -865,24 +865,17 @@ def build_eww_windows_yuck(lay: dict) -> str:
     vol_x = "410px" if is_win_taskbar else "305px"
     vol_anchor = f"{pop_edge} right" if is_win_taskbar else f"{pop_edge} left"
 
-    osd_meter = (
-        """        (label
-          :class "osd-ascii"
-          :hexpand true
-          :text {osd_ascii == "" ? "[░░░░░░░░░░]" : osd_ascii})"""
-        if is_ascii
-        else """        (scale
+    osd_meter = """        (scale
           :class "slim-scale osd-scale"
           :hexpand true
           :valign "center"
           :min {osd_kind == "brightness" ? 1 : 0}
           :max 101
           :round-digits 0
-          :timeout "500ms"
+          :timeout "2s"
           :active {osd_kind != "mic"}
           :value {osd_val == "" ? "0" : osd_val}
           :onchange "~/.config/eww/scripts/osd.sh set ${osd_kind} {}")"""
-    )
 
     return f""";; Сгенерировано Theme Hub — геометрия окон Eww (макет: {lay.get('id')})
 
@@ -999,6 +992,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
     :reveal osd_rev
     :duration "165ms"
     (eventbox
+      :timeout "2s"
       :onhover "~/.config/eww/scripts/osd.sh hover-in"
       :onhoverlost "~/.config/eww/scripts/osd.sh hover-out"
       :onscroll "~/.config/eww/scripts/osd.sh scroll ${{osd_kind}} {{}}"

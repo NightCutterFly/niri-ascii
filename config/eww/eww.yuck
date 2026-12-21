@@ -148,6 +148,7 @@
 
 (defwidget brightness_control []
   (eventbox
+    :timeout "2s"
     :onscroll "~/.config/eww/scripts/set-level.sh brightness {}"
     (box
       :class "pill level-pill"
@@ -163,7 +164,7 @@
         :min 1
         :max 101
         :round-digits 0
-        :timeout "80ms"
+        :timeout "2s"
         :value {brightness_level == "" ? "1" : brightness_level}
         :onchange "~/.config/eww/scripts/set-level.sh brightness {}"
         :active true)
@@ -188,6 +189,7 @@
 ;; Звук: значок = мут (ПКМ — pavucontrol), ⌄ = выбор устройства, справа микрофон
 (defwidget volume_control []
   (eventbox
+    :timeout "2s"
     :onscroll "~/.config/eww/scripts/set-level.sh volume {}"
     (box
       :class "pill level-pill"
@@ -213,7 +215,7 @@
         :min 0
         :max 101
         :round-digits 0
-        :timeout "80ms"
+        :timeout "2s"
         :value {volume_level == "" ? "0" : volume_level}
         :onchange "~/.config/eww/scripts/set-level.sh volume {}")
       (button
@@ -1055,6 +1057,7 @@
 
 (defwidget value_popup_widget [kind title icon level input_val p1 p2 p3 p4 p5]
   (eventbox
+    :timeout "2s"
     :onscroll "~/.config/eww/scripts/set-level.sh ${kind} {}"
     (box
       :class "value-popup"

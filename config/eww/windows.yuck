@@ -113,6 +113,7 @@
     :reveal osd_rev
     :duration "165ms"
     (eventbox
+      :timeout "2s"
       :onhover "~/.config/eww/scripts/osd.sh hover-in"
       :onhoverlost "~/.config/eww/scripts/osd.sh hover-out"
       :onscroll "~/.config/eww/scripts/osd.sh scroll ${osd_kind} {}"
@@ -131,10 +132,17 @@
             :path osd_icon
             :image-width 18
             :image-height 18))
-        (label
-          :class "osd-ascii"
+        (scale
+          :class "slim-scale osd-scale"
           :hexpand true
-          :text {osd_ascii == "" ? "[░░░░░░░░░░]" : osd_ascii})
+          :valign "center"
+          :min {osd_kind == "brightness" ? 1 : 0}
+          :max 101
+          :round-digits 0
+          :timeout "2s"
+          :active {osd_kind != "mic"}
+          :value {osd_val == "" ? "0" : osd_val}
+          :onchange "~/.config/eww/scripts/osd.sh set ${osd_kind} {}")
         (label
           :class "osd-text"
           :text osd_text)))))

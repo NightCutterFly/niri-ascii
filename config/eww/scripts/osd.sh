@@ -180,28 +180,34 @@ case "${1:-}" in
     val=$((10#$val))
     (( val > 100 )) && val=100
     if [[ "$kind" == "volume" ]]; then
+      date +%s%3N > "$HOME/.cache/eww/volume-drag.ts" 2>/dev/null || true
       wpctl set-volume @DEFAULT_AUDIO_SINK@ "${val}%" -l 1.0 >/dev/null 2>&1 || true
       # Если крутим ползунок руками на >0 при муте — снимаем мут для удобства
       if (( val > 0 )); then
         wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
+        ascii_bar="$(make_ascii_bar "$val" "false")"
         eww update "volume_level=$val" "volume_muted=unmuted" \
-          "osd_icon=$ICO/audio.svg" "osd_val=$val" "osd_text=${val}%" "osd_muted=false" >/dev/null 2>&1 || true
+          "osd_icon=$ICO/audio.svg" "osd_val=$val" "osd_text=${val}%" "osd_ascii=$ascii_bar" "osd_muted=false" >/dev/null 2>&1 || true
       else
         read -r _ cur_muted < <(get_vol)
         if [[ "$cur_muted" == "muted" ]]; then
+          ascii_bar="$(make_ascii_bar "$val" "true")"
           eww update "volume_level=$val" "volume_muted=muted" \
-            "osd_icon=$ICO/audio-muted.svg" "osd_val=$val" "osd_text=Выкл" "osd_muted=true" >/dev/null 2>&1 || true
+            "osd_icon=$ICO/audio-muted.svg" "osd_val=$val" "osd_text=Выкл" "osd_ascii=$ascii_bar" "osd_muted=true" >/dev/null 2>&1 || true
         else
+          ascii_bar="$(make_ascii_bar "$val" "false")"
           eww update "volume_level=$val" "volume_muted=unmuted" \
-            "osd_icon=$ICO/audio.svg" "osd_val=$val" "osd_text=${val}%" "osd_muted=false" >/dev/null 2>&1 || true
+            "osd_icon=$ICO/audio.svg" "osd_val=$val" "osd_text=${val}%" "osd_ascii=$ascii_bar" "osd_muted=false" >/dev/null 2>&1 || true
         fi
       fi
       [[ -f "$HOVER_FILE" ]] || schedule_hide "$HIDE_DELAY"
     elif [[ "$kind" == "brightness" ]]; then
       (( val < 1 )) && val=1
+      date +%s%3N > "$HOME/.cache/eww/brightness-drag.ts" 2>/dev/null || true
       "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backlight-ctl.sh" set "${val}%" >/dev/null 2>&1 || true
+      ascii_bar="$(make_ascii_bar "$val" "false")"
       eww update "brightness_level=$val" \
-        "osd_icon=$ICO/brightness.svg" "osd_val=$val" "osd_text=${val}%" "osd_muted=false" >/dev/null 2>&1 || true
+        "osd_icon=$ICO/brightness.svg" "osd_val=$val" "osd_text=${val}%" "osd_ascii=$ascii_bar" "osd_muted=false" >/dev/null 2>&1 || true
       [[ -f "$HOVER_FILE" ]] || schedule_hide "$HIDE_DELAY"
     fi
     ;;
