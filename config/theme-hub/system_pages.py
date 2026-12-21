@@ -612,7 +612,7 @@ def build_display_page(win) -> Adw.PreferencesPage:
 
 # ============================================================= 2. ПИТАНИЕ И СОН
 def _parse_hypridle_timeouts() -> dict[str, int]:
-    res = {"dim": 5, "lock": 7, "dpms": 8, "suspend": 20}
+    res = {"screensaver": 0, "dim": 5, "lock": 7, "dpms": 8, "suspend": 20}
     if not HYPRIDLE_CFG.is_file():
         return res
     txt = HYPRIDLE_CFG.read_text(encoding="utf-8")
@@ -622,7 +622,9 @@ def _parse_hypridle_timeouts() -> dict[str, int]:
         if not tm:
             continue
         mins = max(1, round(int(tm.group(1)) / 60))
-        if "brightnessctl" in blk:
+        if "--screensaver" in blk:
+            res["screensaver"] = mins
+        elif "brightnessctl" in blk:
             res["dim"] = mins
         elif "lock-session" in blk or "ascii-lock" in blk:
             res["lock"] = mins
@@ -633,17 +635,24 @@ def _parse_hypridle_timeouts() -> dict[str, int]:
     return res
 
 
-def _write_hypridle(dim_m: int, lock_m: int, dpms_m: int, susp_m: int) -> None:
-    parts = ["""# Автоматическое приглушение, блокировка и сон (управляется из Центра настроек)
+def _write_hypridle(dim_m: int, lock_m: int, dpms_m: int, susp_m: int, screensaver_m: int = 0) -> None:
+    parts = ["""# Автоматическое приглушение, режим ожидания, блокировка и сон (управляется из Центра настроек)
 
 general {
     lock_cmd = ~/.config/ascii-lock/lock.sh
-    before_sleep_cmd = loginctl lock-session
-    after_sleep_cmd = niri msg action power-on-monitors
+    before_sleep_cmd = ~/.config/theme-hub/wallpaper-ctl.sh sleep-pause; loginctl lock-session
+    after_sleep_cmd = niri msg action power-on-monitors; sleep 1 && ~/.config/theme-hub/wallpaper-ctl.sh power-sync
     ignore_dbus_inhibit = false
     ignore_systemd_inhibit = false
 }
 """]
+    if screensaver_m > 0:
+        parts.append(f"""# {screensaver_m} мин бездействия -> экран ожидания ASCII Screensaver (выход без пароля; плавный переход в lockscreen)
+listener {{
+    timeout = {screensaver_m * 60}
+    on-timeout = ~/.config/ascii-lock/lock.sh --screensaver
+}}
+""")
     if dim_m > 0:
         parts.append(f"""# {dim_m} мин бездействия -> приглушить подсветку до 15%
 listener {{
@@ -653,7 +662,7 @@ listener {{
 }}
 """)
     if lock_m > 0:
-        parts.append(f"""# {lock_m} мин -> заблокировать экран
+        parts.append(f"""# {lock_m} мин -> заблокировать экран (при активном screensaver — бесшовный переход по SIGUSR1)
 listener {{
     timeout = {lock_m * 60}
     on-timeout = loginctl lock-session
@@ -808,17 +817,18 @@ def build_power_page(win) -> Adw.PreferencesPage:
     page.add(idle_group)
 
     idle_vals = _parse_hypridle_timeouts()
+    ss_sc = make_slider_row(idle_group, "Режим ожидания (Screensaver)", "ASCII-заставка без пароля с плавным переходом в lockscreen (мин)", 0, 30, 1, idle_vals["screensaver"], lambda v: idle_vals.__setitem__("screensaver", int(round(v))), fmt=lambda v: "Выкл" if int(round(v)) == 0 else f"{int(round(v))} м")
     dim_sc = make_slider_row(idle_group, "Приглушать экран", "Снижает яркость до 15% при простое (мин)", 0, 30, 1, idle_vals["dim"], lambda v: idle_vals.__setitem__("dim", int(round(v))), fmt=lambda v: "Выкл" if int(round(v)) == 0 else f"{int(round(v))} м")
     lock_sc = make_slider_row(idle_group, "Блокировать экран", "Запуск ASCII-экрана блокировки (мин)", 0, 60, 1, idle_vals["lock"], lambda v: idle_vals.__setitem__("lock", int(round(v))), fmt=lambda v: "Выкл" if int(round(v)) == 0 else f"{int(round(v))} м")
     dpms_sc = make_slider_row(idle_group, "Выключать дисплей", "Отключение питания матрицы (мин)", 0, 60, 1, idle_vals["dpms"], lambda v: idle_vals.__setitem__("dpms", int(round(v))), fmt=lambda v: "Выкл" if int(round(v)) == 0 else f"{int(round(v))} м")
     susp_sc = make_slider_row(idle_group, "Сон от батареи", "Автосон при работе без зарядки (мин)", 0, 120, 5, idle_vals["suspend"], lambda v: idle_vals.__setitem__("suspend", int(round(v))), fmt=lambda v: "Выкл" if int(round(v)) == 0 else f"{int(round(v))} м")
-    _ = (dim_sc, lock_sc, dpms_sc, susp_sc)
+    _ = (ss_sc, dim_sc, lock_sc, dpms_sc, susp_sc)
 
     save_idle_row = Adw.ActionRow(title="Применить расписание бездействия", subtitle="Сохраняет настройки и перезапускает hypridle")
     save_idle_btn = Gtk.Button(label="Применить", valign=Gtk.Align.CENTER)
     save_idle_btn.add_css_class("suggested-action")
     save_idle_btn.connect("clicked", lambda *_: (
-        _write_hypridle(idle_vals["dim"], idle_vals["lock"], idle_vals["dpms"], idle_vals["suspend"]),
+        _write_hypridle(idle_vals["dim"], idle_vals["lock"], idle_vals["dpms"], idle_vals["suspend"], idle_vals["screensaver"]),
         win.show_toast("Таймеры Hypridle обновлены"),
     ))
     save_idle_row.add_suffix(save_idle_btn)

@@ -2100,6 +2100,101 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         demo_row.add_suffix(demo_btn)
         mode_group.add(demo_row)
 
+        # Группа «Режим ожидания (ASCII Screensaver)» — выход без пароля, плавный переход в lockscreen
+        ss_group = Adw.PreferencesGroup(
+            title="Режим ожидания (ASCII Screensaver)",
+            description="Выход любой клавишей или кликом мыши (без пароля) · плавный переход Screensaver → Lockscreen → Screen Off · хоткей Mod+Alt+S",
+        )
+        page.add(ss_group)
+
+        ss_modes = [
+            ("hybrid", "Гибрид: заставка (процедурная) → видео ASCII Lock при блокировке"),
+            ("proc", "Только процедурные анимации (салют, звёзды, огонь, бублик, волны)"),
+            ("lock", "Как на экране блокировки (Mod+Alt+L), но без ввода пароля"),
+        ]
+        ss_anims = [
+            ("fireworks", "🎆 Салют (Fireworks)"),
+            ("starfield", "🌌 Звёздный варп (Starfield)"),
+            ("ascii-fire", "🔥 Огонь (ASCII Fire)"),
+            ("ascii-donut", "🍩 3D-бублик (Spinning Donut)"),
+            ("crt-waves", "🌊 Неоновые волны (CRT Plasma)"),
+            ("random", "🎲 Случайная при каждом запуске"),
+        ]
+
+        ss_mode_row = Adw.ComboRow(title="Источник анимации ожидания")
+        ss_mode_row.set_model(Gtk.StringList.new([lbl for _, lbl in ss_modes]))
+        cur_ssm = str(self._ascii_state.get("screensaver_mode", "proc"))
+        ss_mode_row.set_selected(next((i for i, (k, _) in enumerate(ss_modes) if k == cur_ssm), 0))
+        ss_group.add(ss_mode_row)
+
+        ss_anim_row = Adw.ComboRow(title="Процедурная анимация")
+        ss_anim_row.set_model(Gtk.StringList.new([lbl for _, lbl in ss_anims]))
+        cur_ssa = str(self._ascii_state.get("screensaver_anim", "fireworks"))
+        ss_anim_row.set_selected(next((i for i, (k, _) in enumerate(ss_anims) if k == cur_ssa), 0))
+        ss_anim_row.set_sensitive(cur_ssm in ("proc", "hybrid"))
+        ss_group.add(ss_anim_row)
+
+        ss_clock_sw = Adw.SwitchRow(
+            title="Показывать часы и дату",
+            subtitle="Минималистичная плашка с временем, датой и зарядом батареи поверх заставки",
+        )
+        ss_clock_sw.set_active(bool(self._ascii_state.get("screensaver_clock", True)))
+        ss_group.add(ss_clock_sw)
+
+        def _save_ss_cfg():
+            ascii_cfg.save_config(self._ascii_state)
+            ascii_cfg.write_runtime_conf(self._ascii_state)
+
+        def _on_ss_mode_changed(row, _pspec):
+            key = ss_modes[row.get_selected()][0]
+            self._ascii_state["screensaver_mode"] = key
+            ss_anim_row.set_sensitive(key in ("proc", "hybrid"))
+            _save_ss_cfg()
+
+        def _on_ss_anim_changed(row, _pspec):
+            key = ss_anims[row.get_selected()][0]
+            self._ascii_state["screensaver_anim"] = key
+            _save_ss_cfg()
+
+        def _on_ss_clock_toggled(row, _pspec):
+            self._ascii_state["screensaver_clock"] = bool(row.get_active())
+            _save_ss_cfg()
+
+        ss_mode_row.connect("notify::selected", _on_ss_mode_changed)
+        ss_anim_row.connect("notify::selected", _on_ss_anim_changed)
+        ss_clock_sw.connect("notify::active", _on_ss_clock_toggled)
+
+        idle_vals_ss = sys_pages._parse_hypridle_timeouts()
+        ss_spin = Adw.SpinRow.new_with_range(0, 30, 1)
+        ss_spin.set_title("Автозапуск через (мин)")
+        ss_spin.set_subtitle("0 — выкл · ставьте меньше таймера блокировки для перехода Screensaver → Lockscreen → Screen Off")
+        ss_spin.set_value(idle_vals_ss.get("screensaver", 0))
+        ss_apply_t_btn = Gtk.Button(label="OK", valign=Gtk.Align.CENTER)
+        ss_apply_t_btn.set_tooltip_text("Сохранить таймер и перезапустить hypridle")
+
+        def _on_apply_ss_timeout(_b):
+            cur_idle = sys_pages._parse_hypridle_timeouts()
+            mins = int(round(ss_spin.get_value()))
+            sys_pages._write_hypridle(cur_idle["dim"], cur_idle["lock"], cur_idle["dpms"], cur_idle["suspend"], mins)
+            self.show_toast(
+                f"Режим ожидания через {mins} мин (hypridle обновлён)"
+                if mins > 0 else "Автозапуск режима ожидания отключён"
+            )
+
+        ss_apply_t_btn.connect("clicked", _on_apply_ss_timeout)
+        ss_spin.add_suffix(ss_apply_t_btn)
+        ss_group.add(ss_spin)
+
+        ss_run_row = Adw.ActionRow(
+            title="Запустить режим ожидания прямо сейчас",
+            subtitle="Выход любой клавишей или кликом мыши (рассыпание в частицы)",
+        )
+        ss_run_btn = Gtk.Button(label="▶ Запустить заставку", valign=Gtk.Align.CENTER)
+        ss_run_btn.add_css_class("suggested-action")
+        ss_run_btn.connect("clicked", lambda *_: sys_pages.spawn_bg([str(ASCII_LOCK_DIR / "lock.sh"), "--screensaver"]))
+        ss_run_row.add_suffix(ss_run_btn)
+        ss_group.add(ss_run_row)
+
         lib_group = Adw.PreferencesGroup(
             title="Библиотека ASCII-анимаций",
             description="Папка ~/Видео/ASCII · клик закрепляет, ▶ — предпросмотр",

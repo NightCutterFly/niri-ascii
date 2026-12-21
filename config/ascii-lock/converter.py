@@ -134,6 +134,9 @@ def write_runtime_conf(cfg: dict | None = None, greeter: bool = False) -> None:
         f"selected={cfg.get('selected', '')}",
         f"color_mode={cfg.get('color_mode', 'original')}",
         f"scanlines={1 if cfg.get('scanlines', True) else 0}",
+        f"screensaver_mode={cfg.get('screensaver_mode', 'proc')}",
+        f"screensaver_anim={cfg.get('screensaver_anim', 'fireworks')}",
+        f"screensaver_clock={1 if cfg.get('screensaver_clock', True) else 0}",
     ]
     for k in ("bg", "fg", "accent", "warn"):
         lines.append(f"{k}={str(pal.get(k, '#000000')).lstrip('#')}")

@@ -30,6 +30,7 @@
 #include "viewporter-client.h"
 #include "wlr-layer-shell-client.h"
 #include "atlas_data.h"
+#include "ascii_screensaver.h"
 
 #define COLS 240
 #define ROWS 72
@@ -45,8 +46,10 @@
 #define STAGE2_DUR 0.80f
 #define SHATTER_DUR 1.05f
 
-typedef enum { M_LOCK, M_DEMO, M_GREETER, M_STARTUP } Mode;
+typedef enum { M_LOCK, M_DEMO, M_GREETER, M_STARTUP, M_SCREENSAVER } Mode;
 typedef enum { PH_LIVE, PH_HANDOVER, PH_SHATTER } Phase;
+
+static volatile sig_atomic_t g_promote_lock = 0;
 
 /* ------------------------------------------------------------------ глифы */
 static uint32_t g_cp[ATLAS_NUM_GLYPHS];
@@ -111,6 +114,9 @@ typedef struct {
     char selected[300];
     int color_mode; /* 0 original, 1 theme, 2 blend */
     int scanlines;
+    int screensaver_mode; /* 0 = proc, 1 = lock, 2 = hybrid (proc -> lock video on promote) */
+    char screensaver_anim[64]; /* fireworks|starfield|ascii-fire|ascii-donut|crt-waves|random */
+    int screensaver_clock; /* 1 = show minimal clock overlay */
     uint32_t bg, fg, accent, warn;
     AnimEntry anims[MAXANIM];
     int nanims;
@@ -153,6 +159,20 @@ static struct App {
     Anim anim;
     const char *anim_override;
     int debug;
+
+    /* screensaver / live procedural + smooth promote to lock */
+    int use_live_proc;
+    SsState ss;
+    uint8_t proc_rgb[ROWS * COLS * 3];
+    uint8_t proc_dens[ROWS * COLS];
+    uint8_t proc_glyph[ROWS * COLS];
+    int ss_ptr_seen;
+    double ss_ptr_x, ss_ptr_y;
+    char ss_pid_path[300];
+    float promote_t; /* < 0 = normal, 0..1 = smoothly expanding lock HUD after screensaver->lock */
+    int promoting_lock;
+    int bat_pct;
+    int bat_chg;
 
     /* wayland */
     struct wl_display *dpy;
@@ -291,6 +311,9 @@ static void config_defaults(Config *c) {
     c->random = 1;
     c->color_mode = 0;
     c->scanlines = 1;
+    c->screensaver_mode = 0;
+    snprintf(c->screensaver_anim, sizeof c->screensaver_anim, "fireworks");
+    c->screensaver_clock = 1;
     c->bg = 0x07080b;
     c->fg = 0xe8ecf2;
     c->accent = 0x7dcfff;
@@ -314,6 +337,10 @@ static void config_load(Config *c, const char *path) {
         else if (!strcmp(k, "color_mode"))
             c->color_mode = !strcmp(v, "theme") ? 1 : (!strcmp(v, "blend") ? 2 : 0);
         else if (!strcmp(k, "scanlines")) c->scanlines = atoi(v);
+        else if (!strcmp(k, "screensaver_mode"))
+            c->screensaver_mode = !strcmp(v, "lock") ? 1 : (!strcmp(v, "hybrid") ? 2 : 0);
+        else if (!strcmp(k, "screensaver_anim")) snprintf(c->screensaver_anim, sizeof c->screensaver_anim, "%s", v);
+        else if (!strcmp(k, "screensaver_clock")) c->screensaver_clock = atoi(v);
         else if (!strcmp(k, "bg")) c->bg = parse_hex(v, c->bg);
         else if (!strcmp(k, "fg")) c->fg = parse_hex(v, c->fg);
         else if (!strcmp(k, "accent")) c->accent = parse_hex(v, c->accent);
@@ -688,6 +715,8 @@ static void put_g(int row, int col, const char *ch, uint32_t fg) {
 
 static void read_battery(void) {
     A.battery[0] = 0;
+    A.bat_pct = -1;
+    A.bat_chg = 0;
     DIR *d = opendir("/sys/class/power_supply");
     if (!d) return;
     struct dirent *de;
@@ -703,11 +732,91 @@ static void read_battery(void) {
         if (f) { if (fscanf(f, "%31s", st) != 1) st[0] = 0; fclose(f); }
         if (cap >= 0) {
             int plus = !strcasecmp(st, "Charging") || !strcasecmp(st, "Full");
+            A.bat_pct = cap;
+            A.bat_chg = plus;
             snprintf(A.battery, sizeof A.battery, "БАТ %d%%%s", cap, plus ? "+" : "");
             break;
         }
     }
     closedir(d);
+}
+
+static void draw_big_digit(int y0, int x0, char ch, uint32_t col) {
+    /* Компактные 3-строчные цифры (4x3) из символов атласа */
+    static const char *digs[11][3] = {
+        /* 0 */ { "╔══╗", "║  ║", "╚══╝" },
+        /* 1 */ { " ╔╗ ", "  ║ ", " ═══" },
+        /* 2 */ { "═══╗", "╔══╝", "╚═══" },
+        /* 3 */ { "═══╗", " ══╡", "═══╝" },
+        /* 4 */ { "║  ║", "╚══╡", "   ║" },
+        /* 5 */ { "╔═══", "╚══╗", "═══╝" },
+        /* 6 */ { "╔═══", "╞══╗", "╚══╝" },
+        /* 7 */ { "═══╗", "  ╔╝", "  ║ " },
+        /* 8 */ { "╔══╗", "╞══╡", "╚══╝" },
+        /* 9 */ { "╔══╗", "╚══╡", "═══╝" },
+        /* : */ { "    ", "  • ", "  • " },
+    };
+    int idx = (ch >= '0' && ch <= '9') ? (ch - '0') : (ch == ':' ? 10 : -1);
+    if (idx < 0) return;
+    for (int r = 0; r < 3; r++) {
+        put_str(y0 + r, x0, digs[idx][r], col, -1);
+    }
+}
+
+static void draw_med_glyph(int y0, int x0, char ch, uint32_t col) {
+    /* Крупные 3-строчные (3x3) цифры, точка и % для даты и заряда батареи */
+    static const char *g[12][3] = {
+        /* 0 */ { "┌─┐", "│ │", "└─┘" },
+        /* 1 */ { " ┐ ", " │ ", "─┴─" },
+        /* 2 */ { "──┐", "┌─┘", "└──" },
+        /* 3 */ { "──┐", " ─┤", "──┘" },
+        /* 4 */ { "│ │", "└─┤", "  │" },
+        /* 5 */ { "┌──", "└─┐", "──┘" },
+        /* 6 */ { "┌──", "├─┐", "└─┘" },
+        /* 7 */ { "──┐", "  │", "  │" },
+        /* 8 */ { "┌─┐", "├─┤", "└─┘" },
+        /* 9 */ { "┌─┐", "└─┤", "──┘" },
+        /* . */ { "   ", "   ", " • " },
+        /* % */ { "• /", " / ", "/ •" },
+    };
+    int idx = (ch >= '0' && ch <= '9') ? (ch - '0') : (ch == '.' ? 10 : (ch == '%' ? 11 : -1));
+    if (idx < 0) return;
+    for (int r = 0; r < 3; r++) put_str(y0 + r, x0, g[idx][r], col, -1);
+}
+
+static int med_str_width(const char *s) {
+    int w = 0;
+    for (int i = 0; s[i]; i++) {
+        w += (s[i] == '.') ? 2 : 4;
+    }
+    return w > 0 ? w - 1 : 0;
+}
+
+static void draw_med_str(int y0, int x0, const char *s, uint32_t col) {
+    int x = x0;
+    for (int i = 0; s[i]; i++) {
+        if (s[i] == '.') {
+            put_g(y0 + 2, x, "•", col);
+            x += 2;
+        } else {
+            draw_med_glyph(y0, x, s[i], col);
+            x += 4;
+        }
+    }
+}
+
+static void put_wide_str(int r, int c, const char *s, uint32_t fg) {
+    /* Печать с разрядкой (пробел между символами) для лучшей читаемости */
+    if (r < 0 || r >= ROWS) return;
+    const char *p = s;
+    while (*p && c < COLS) {
+        uint32_t cp = utf8_next(&p);
+        if (c >= 0) {
+            A.hud_g[r * COLS + c] = (uint8_t)glyph_of(cp);
+            A.hud_fg[r * COLS + c] = fg;
+        }
+        c += 2;
+    }
 }
 
 static void build_hud(double now, float hp) {
@@ -717,14 +826,92 @@ static void build_hud(double now, float hp) {
     if (hp <= 0.01f) return;
 
     int in_error = now < A.error_until;
+    if (A.mode == M_SCREENSAVER) {
+        if (!A.cfg.screensaver_clock) return;
+        const int box_w = 74, box_h = 10;
+        int x0 = (COLS - box_w) / 2, y0 = 56;
+        int x1 = x0 + box_w - 1, y1 = y0 + box_h - 1;
+        float ba = hp * 1.3f; if (ba > 1) ba = 1;
+        uint32_t box_bg = ((uint32_t)(242 * ba) << 24) | 0x05070C;
+        for (int r = y0; r <= y1 && r < ROWS; r++)
+            for (int c = x0; c <= x1 && c < COLS; c++) A.hud_bg[r * COLS + c] = box_bg;
+        uint32_t border = 0xFF000000u | A.accent_u32;
+        uint32_t bright = 0xFF000000u | A.fg_u32;
+        uint32_t accent = 0xFF000000u | A.accent_u32;
+        uint32_t warn = 0xFF000000u | A.warn_u32;
+        /* Отдельный мягкий оттенок для даты (микс fg и accent) */
+        uint32_t dr = ((((A.fg_u32 >> 16) & 255) * 3 + ((A.accent_u32 >> 16) & 255) * 5) / 8);
+        uint32_t dg = ((((A.fg_u32 >> 8) & 255) * 3 + ((A.accent_u32 >> 8) & 255) * 5) / 8);
+        uint32_t db = (((A.fg_u32 & 255) * 3 + (A.accent_u32 & 255) * 5) / 8);
+        uint32_t date_col = 0xFF000000u | (dr << 16) | (dg << 8) | db;
+
+        for (int c = x0 + 1; c < x1; c++) { put_g(y0, c, "═", border); put_g(y1, c, "═", border); }
+        for (int r = y0 + 1; r < y1; r++) { put_g(r, x0, "║", border); put_g(r, x1, "║", border); }
+        put_g(y0, x0, "╔", border); put_g(y0, x1, "╗", border);
+        put_g(y1, x0, "╚", border); put_g(y1, x1, "╝", border);
+        if (hp < 0.35f) return;
+        if (now - A.bat_check > 15.0) { A.bat_check = now; read_battery(); }
+        time_t tt = time(NULL);
+        struct tm tm;
+        localtime_r(&tt, &tm);
+
+        /* Время: 3-строчные цифры двойной линией HH:MM по центру */
+        char tstr[8];
+        snprintf(tstr, sizeof tstr, "%02d:%02d", tm.tm_hour, tm.tm_min);
+        int tx = x0 + (box_w - 24) / 2;
+        int blink_colon = ((int)(now * 2.0) % 2 == 0);
+        for (int i = 0; i < 5; i++) {
+            if (tstr[i] == ':' && !blink_colon) continue;
+            draw_big_digit(y0 + 1, tx + i * 5, tstr[i], tstr[i] == ':' ? accent : bright);
+        }
+
+        /* Крупная 3-строчная строка: дата DD.MM.YYYY + значок батареи + заряд % */
+        char date_s[32];
+        snprintf(date_s, sizeof date_s, "%02d.%02d.%04d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
+        int w_date = med_str_width(date_s);
+        int y_row2 = y0 + 5;
+
+        if (A.bat_pct >= 0) {
+            int bars = (A.bat_pct + 12) / 25; /* 0..4 */
+            if (bars < 0) bars = 0;
+            if (bars > 4) bars = 4;
+            char bat_num[16];
+            snprintf(bat_num, sizeof bat_num, "%d%%", A.bat_pct);
+            int w_bat_icon = A.bat_chg ? 8 : 7; /* ┌────┐ + клемма/плюс */
+            int w_bat_num = med_str_width(bat_num);
+            int total_w = w_date + 4 + w_bat_icon + 2 + w_bat_num;
+            int sx = x0 + (box_w - total_w) / 2;
+            uint32_t bat_col = (!A.bat_chg && A.bat_pct <= 20) ? warn : accent;
+
+            draw_med_str(y_row2, sx, date_s, date_col);
+
+            int bx = sx + w_date + 4;
+            put_str(y_row2 + 0, bx, "┌────┐", bat_col, -1);
+            char mid[32];
+            snprintf(mid, sizeof mid, "│%s%s%s%s│%s",
+                     bars >= 1 ? "█" : "░",
+                     bars >= 2 ? "█" : "░",
+                     bars >= 3 ? "█" : "░",
+                     bars >= 4 ? "█" : "░",
+                     A.bat_chg ? "▪+" : "▪");
+            put_str(y_row2 + 1, bx, mid, bat_col, -1);
+            put_str(y_row2 + 2, bx, "└────┘", bat_col, -1);
+
+            draw_med_str(y_row2, bx + w_bat_icon + 2, bat_num, bright);
+        } else {
+            draw_med_str(y_row2, x0 + (box_w - w_date) / 2, date_s, date_col);
+        }
+        return;
+    }
+
     int shake = 0;
     if (in_error) {
         double rem = A.error_until - now;
         double amp = rem * 2.0 > 1.0 ? 1.0 : rem * 2.0;
         shake = (int)lround(sin(rem * 58.0) * 3.0 * amp);
     }
-    const int box_w = 64, box_h = 10;
-    int x0 = (COLS - box_w) / 2 + shake, y0 = 56;
+    const int box_w = 72, box_h = 11;
+    int x0 = (COLS - box_w) / 2 + shake, y0 = 54;
     int x1 = x0 + box_w - 1, y1 = y0 + box_h - 1;
     int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
 
@@ -742,13 +929,13 @@ static void build_hud(double now, float hp) {
     if (v_span >= 0.99f) { ty = y0; by = y1; }
 
     float ba = hp * 1.25f; if (ba > 1) ba = 1;
-    uint32_t box_bg = ((uint32_t)(218 * ba) << 24) | 0x080A10;
+    uint32_t box_bg = ((uint32_t)(238 * ba) << 24) | 0x06080E;
     for (int r = ty; r <= by; r++)
         if (r >= 0 && r < ROWS)
             for (int c = (lx < 0 ? 0 : lx); c <= rx && c < COLS; c++) A.hud_bg[r * COLS + c] = box_bg;
 
     uint32_t border = 0xFF000000u | (in_error ? A.warn_u32 : A.accent_u32);
-    uint32_t dim = (195u << 24) | A.fg_u32;
+    uint32_t dim = (232u << 24) | A.fg_u32;
     uint32_t bright = 0xFF000000u | A.fg_u32;
     uint32_t accent = 0xFF000000u | A.accent_u32;
     uint32_t warn = 0xFF000000u | A.warn_u32;
@@ -877,14 +1064,28 @@ static void current_video_cell_rgb(const uint8_t *vrgb, int idx, int *r, int *g,
                      (A.fg_u32 >> 16) & 255, (A.fg_u32 >> 8) & 255, A.fg_u32 & 255, r, g, b);
 }
 
+static void current_anim_buffers(const uint8_t **vr, const uint8_t **vd, const uint8_t **vg) {
+    if (A.use_live_proc) {
+        *vr = A.proc_rgb;
+        *vd = A.proc_dens;
+        *vg = A.proc_glyph;
+    } else {
+        size_t cells = (size_t)ROWS * COLS;
+        *vr = A.anim.rgb + (size_t)A.cur_f * cells * 3;
+        *vd = A.anim.dens + (size_t)A.cur_f * cells;
+        *vg = A.anim.glyph + (size_t)A.cur_f * cells;
+    }
+}
+
 static void snapshot_particles(void) {
     size_t cells = (size_t)ROWS * COLS;
     free(A.particles);
     A.particles = malloc(cells * sizeof(AsciiParticle));
     A.np = 0;
     if (!A.particles) return;
-    const uint8_t *vrgb = A.anim.rgb + (size_t)A.cur_f * cells * 3;
-    const uint8_t *vgl = A.anim.glyph + (size_t)A.cur_f * cells;
+    const uint8_t *vrgb, *vdens, *vgl;
+    current_anim_buffers(&vrgb, &vdens, &vgl);
+    (void)vdens;
     for (int cy = 0; cy < ROWS; cy++) {
         for (int cx = 0; cx < COLS; cx++) {
             int idx = cy * COLS + cx;
@@ -1077,6 +1278,7 @@ static void layer_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t s
 }
 static void layer_closed(void *d, struct zwlr_layer_surface_v1 *l) {
     (void)d; (void)l;
+    if (A.mode == M_LOCK && A.active_kind == 0) return;
     A.running = 0;
 }
 static const struct zwlr_layer_surface_v1_listener layer_listener = { .configure = layer_configure, .closed = layer_closed };
@@ -1137,13 +1339,20 @@ static void render_live(uint32_t *out, float dt) {
     } else { stage = 3; prog = 1; hp = 1; }
     float t_vid = A.anim_t - s1;
     if (t_vid < 0) t_vid = 0;
-    A.cur_f = video_frame(t_vid);
+    if (A.use_live_proc) {
+        ss_render(&A.ss, dt, COLS, ROWS, A.proc_rgb, A.proc_dens, A.proc_glyph, g_ramp);
+    } else {
+        A.cur_f = video_frame(t_vid);
+    }
+    if (A.promote_t >= 0.0f) {
+        A.promote_t += dt / 0.45f;
+        if (A.promote_t >= 1.0f) A.promote_t = -1.0f;
+        else hp = A.promote_t;
+    }
     build_hud(mono_s(), hp);
 
-    size_t cells = (size_t)ROWS * COLS;
-    const uint8_t *vr = A.anim.rgb + (size_t)A.cur_f * cells * 3;
-    const uint8_t *vd = A.anim.dens + (size_t)A.cur_f * cells;
-    const uint8_t *vg = A.anim.glyph + (size_t)A.cur_f * cells;
+    const uint8_t *vr, *vd, *vg;
+    current_anim_buffers(&vr, &vd, &vg);
     render_lock_frame(out, BW, BH, COLS, ROWS, CW, CH, ATLAS_DATA, ATLAS_NUM_GLYPHS, g_ramp, 16,
                       stage, prog, A.desktop, A.desk_rgb, A.desk_dens, A.desk_glyph, vr, vd, vg,
                       A.cfg.color_mode, A.bg_u32, A.accent_u32, A.fg_u32, A.cfg.scanlines,
@@ -1224,7 +1433,7 @@ static void start_shatter(void) {
     A.first_frame = 1;
     dbg("shatter: %d particles", A.np);
 
-    if (A.mode == M_DEMO) {
+    if (A.mode == M_DEMO || A.mode == M_SCREENSAVER) {
         for (int i = 0; i < A.nouts; i++) {
             Surf *s = &A.outs[i].ovl;
             if (!s->s) continue;
@@ -1319,6 +1528,10 @@ static void greeter_power(const char *action) {
 
 static void handle_key(xkb_keysym_t sym, const char *utf8, int ctrl, int alt) {
     if (A.phase != PH_LIVE) return;
+    if (A.mode == M_SCREENSAVER) {
+        if (mono_s() - A.demo_start >= 0.25) A.pending_shatter = 1;
+        return;
+    }
     if (A.mode == M_DEMO && (sym == XKB_KEY_Escape || sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter || sym == XKB_KEY_space || sym == XKB_KEY_q || sym == XKB_KEY_Q)) {
         A.pending_shatter = 1;
         return;
@@ -1416,8 +1629,8 @@ static int hit_greeter_btn(Surf *s, wl_fixed_t fx, wl_fixed_t fy) {
     double py = wl_fixed_to_double(fy);
     int col = (int)(px * (double)COLS / (double)s->w);
     int row = (int)(py * (double)ROWS / (double)s->h);
-    const int x0 = (COLS - 64) / 2, x1 = x0 + 63;
-    const int by0 = 67; /* y0(56) + box_h(10) - 1 + 2 */
+    const int x0 = (COLS - 72) / 2, x1 = x0 + 71;
+    const int by0 = 66; /* y0(54) + box_h(11) - 1 + 2 */
     if (row >= by0 && row <= by0 + 2) {
         if (col >= x0 + 2 && col <= x0 + 30) return 1;
         if (col >= x1 - 30 && col <= x1 - 2) return 2;
@@ -1453,7 +1666,7 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t b, uint32_t st) {
     (void)d; (void)p; (void)s; (void)t;
-    if (A.mode == M_DEMO && st == WL_POINTER_BUTTON_STATE_PRESSED) {
+    if ((A.mode == M_DEMO || A.mode == M_SCREENSAVER) && st == WL_POINTER_BUTTON_STATE_PRESSED) {
         A.pending_shatter = 1;
         return;
     }
@@ -1567,6 +1780,54 @@ static void prepare_synthetic_desktop(void) {
     }
 }
 
+static void sigusr1_handler(int sig) {
+    (void)sig;
+    g_promote_lock = 1;
+    if (A.wake_fd >= 0) {
+        uint64_t one = 1;
+        if (write(A.wake_fd, &one, 8) < 0) {}
+    }
+}
+
+static void promote_screensaver_to_lock(void) {
+    if (A.mode != M_SCREENSAVER || A.phase != PH_LIVE || A.promoting_lock) return;
+    if (!A.lock_mgr) return;
+    A.promoting_lock = 1;
+    if (A.ss_pid_path[0]) { unlink(A.ss_pid_path); A.ss_pid_path[0] = 0; }
+    signal(SIGSEGV, crash_handler);
+    signal(SIGBUS, crash_handler);
+    signal(SIGFPE, crash_handler);
+    signal(SIGABRT, crash_handler);
+    A.mode = M_LOCK;
+    A.active_kind = 0;
+    A.promote_t = 0.0f; /* плавно разворачивает HUD ввода пароля поверх текущей анимации */
+    A.pw[0] = 0;
+    A.pw_n = 0;
+    /* Режим «Гибрид»: в ожидании шла процедурная анимация, а при переходе в lockscreen
+       плавно переключаемся на основную видео-анимацию ASCII Lock / Greetd */
+    if (A.cfg.screensaver_mode == 2 && A.use_live_proc) {
+        if (pick_animation() == 0) {
+            A.use_live_proc = 0;
+            A.anim_t = A.have_desktop ? STAGE1_DUR : 0.0f;
+        }
+    }
+    A.lock = ext_session_lock_manager_v1_lock(A.lock_mgr);
+    ext_session_lock_v1_add_listener(A.lock, &lock_listener, NULL);
+    for (int i = 0; i < A.nouts; i++) create_lock_surface(&A.outs[i]);
+    wl_display_roundtrip(A.dpy);
+    /* Тихо убираем временные layer-surfaces поверх уже заблокированного экрана */
+    for (int i = 0; i < A.nouts; i++) destroy_surf(&A.outs[i].ovl);
+    A.redraw_pending = 1;
+    dbg("promoted screensaver -> lockscreen seamlessly");
+}
+
+static int is_builtin_ss_anim(const char *id) {
+    if (!id || !id[0]) return 0;
+    return !strcmp(id, "fireworks") || !strcmp(id, "starfield") ||
+           !strcmp(id, "ascii-fire") || !strcmp(id, "ascii-donut") ||
+           !strcmp(id, "crt-waves") || !strcmp(id, "random");
+}
+
 int main(int argc, char **argv) {
     /* libgomp читает окружение при загрузке — перезапускаем себя с пассивным ожиданием потоков */
     if (!getenv("OMP_WAIT_POLICY")) {
@@ -1577,11 +1838,14 @@ int main(int argc, char **argv) {
     A.mode = M_LOCK;
     A.exit_code = 0;
     A.greetd_fd = -1;
+    A.wake_fd = -1;
+    A.promote_t = -1.0f;
     A.rep_delay = 400;
     A.rep_rate = 25;
     A.debug = getenv("ASCII_LOCK_DEBUG") != NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--demo")) A.mode = M_DEMO;
+        else if (!strcmp(argv[i], "--screensaver")) A.mode = M_SCREENSAVER;
         else if (!strcmp(argv[i], "--greeter")) A.mode = M_GREETER;
         else if (!strcmp(argv[i], "--startup-shatter")) A.mode = M_STARTUP;
         else if (!strcmp(argv[i], "--anim") && i + 1 < argc) A.anim_override = argv[++i];
@@ -1601,13 +1865,29 @@ int main(int argc, char **argv) {
     init_glyphs();
     detect_user();
 
-    /* единственный экземпляр блокировки */
-    if (A.mode == M_LOCK) {
+    /* единственный экземпляр блокировки / скринсейвера */
+    if (A.mode == M_LOCK || A.mode == M_SCREENSAVER) {
         const char *rd = getenv("XDG_RUNTIME_DIR");
         char lf[300];
-        snprintf(lf, sizeof lf, "%s/ascii-lock.flock", rd ? rd : "/tmp");
+        snprintf(lf, sizeof lf, "%s/%s", rd ? rd : "/tmp",
+                 A.mode == M_SCREENSAVER ? "ascii-screensaver.flock" : "ascii-lock.flock");
         int fd = open(lf, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) < 0) return 0;
+        if (A.mode == M_SCREENSAVER) {
+            /* Не запускаем скринсейвер поверх уже активного экрана блокировки */
+            char lock_lf[300];
+            snprintf(lock_lf, sizeof lock_lf, "%s/ascii-lock.flock", rd ? rd : "/tmp");
+            int lfd = open(lock_lf, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+            if (lfd >= 0) {
+                if (flock(lfd, LOCK_EX | LOCK_NB) < 0) { close(lfd); return 0; }
+                flock(lfd, LOCK_UN);
+                close(lfd);
+            }
+            snprintf(A.ss_pid_path, sizeof A.ss_pid_path, "%s/ascii-screensaver.pid", rd ? rd : "/tmp");
+            FILE *pf = fopen(A.ss_pid_path, "w");
+            if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
+            signal(SIGUSR1, sigusr1_handler);
+        }
     }
 
     /* конфиг */
@@ -1641,8 +1921,34 @@ int main(int argc, char **argv) {
     if (A.mode == M_STARTUP) {
         if (handoff_read() < 0) return 0;
     } else {
-        if (pick_animation() < 0) { fprintf(stderr, "ascii-lock: нет анимаций (запустите converter.py --build-all)\n"); return 3; }
-        if (A.mode == M_LOCK || A.mode == M_DEMO) {
+        int want_proc = 0;
+        const char *proc_name = NULL;
+        if (A.mode == M_SCREENSAVER && (A.cfg.screensaver_mode != 1 || is_builtin_ss_anim(A.anim_override))) {
+            want_proc = 1;
+            proc_name = A.anim_override ? A.anim_override : A.cfg.screensaver_anim;
+        } else if (A.mode == M_DEMO && is_builtin_ss_anim(A.anim_override)) {
+            want_proc = 1;
+            proc_name = A.anim_override;
+        }
+        if (want_proc) {
+            A.use_live_proc = 1;
+            uint32_t seed = (uint32_t)time(NULL) ^ (uint32_t)getpid() ^ 0x9E3779B9u;
+            int kind = ss_kind_from_name(proc_name, seed);
+            ss_init(&A.ss, kind, seed);
+            snprintf(A.anim.id, sizeof A.anim.id, "%s", proc_name ? proc_name : "fireworks");
+        } else {
+            if (pick_animation() < 0) {
+                if (A.mode == M_SCREENSAVER) {
+                    /* Безопасный fallback на встроенный фейерверк, если нет кэшированных видео */
+                    A.use_live_proc = 1;
+                    ss_init(&A.ss, SS_ANIM_FIREWORKS, (uint32_t)time(NULL) ^ (uint32_t)getpid());
+                } else {
+                    fprintf(stderr, "ascii-lock: нет анимаций (запустите converter.py --build-all)\n");
+                    return 3;
+                }
+            }
+        }
+        if (A.mode == M_LOCK || A.mode == M_DEMO || A.mode == M_SCREENSAVER) {
             A.desktop = aligned_alloc(64, (size_t)BW * BH * 4);
             if (A.desktop && capture_screen_bgra((uint8_t *)A.desktop, BW, BH) == 0) {
                 A.have_desktop = 1;
@@ -1768,10 +2074,15 @@ int main(int argc, char **argv) {
                 A.error_until = mono_s() + 1.1;
             }
         }
+        if (g_promote_lock && A.mode == M_SCREENSAVER) {
+            g_promote_lock = 0;
+            promote_screensaver_to_lock();
+        }
         if (A.pending_shatter) { A.pending_shatter = 0; start_shatter(); }
         if (A.redraw_pending) do_frame(A.last_ms + 8);
     }
 
+    if (A.ss_pid_path[0]) unlink(A.ss_pid_path);
     if (A.debug) stat_report();
     if (A.lock) unlock_now();
     if (A.dpy) { wl_display_flush(A.dpy); wl_display_roundtrip(A.dpy); }

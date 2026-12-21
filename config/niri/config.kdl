@@ -388,6 +388,7 @@ binds {
     Mod+D hotkey-overlay-title="Run an Application: rofi" { spawn-sh "~/.config/rofi/launchers/type-7/launcher.sh"; }
     Mod+N hotkey-overlay-title="Notification Center: SwayNC" { spawn "swaync-client" "--toggle-panel"; }
     Mod+Alt+L hotkey-overlay-title="Lock the Screen: ASCII Lock" { spawn-sh "~/.config/ascii-lock/lock.sh"; }
+    Mod+Alt+S hotkey-overlay-title="Screensaver: ASCII Idle Mode" { spawn-sh "~/.config/ascii-lock/lock.sh --screensaver"; }
     Mod+Alt+V hotkey-overlay-title="Clipboard History (cliphist)" { spawn-sh "~/.config/niri/rofi-clipboard.sh"; }
     Mod+Alt+N hotkey-overlay-title="Toggle Night Light (wlsunset)" { spawn-sh "~/.config/eww/scripts/night-light.sh toggle"; }
     Mod+Alt+T hotkey-overlay-title="Theme Hub (Оформление)" { spawn-sh "~/.config/theme-hub/launch.sh"; }
