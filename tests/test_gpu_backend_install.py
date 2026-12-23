@@ -155,7 +155,7 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
             mock.patch.object(gpu_page, "POLICY_CONF", self.policy_conf),
             mock.patch.object(gpu_page, "PM_CONF", self.pm_conf),
             mock.patch.object(gpu_page, "GPU_HANDLES_DST", self.handles_dst),
-            mock.patch.object(gpu_page, "_pkexec") as mock_pk,
+            mock.patch.object(gpu_page, "_run_helper") as mock_pk,
         ):
             ok, msg = gpu_page._write_policy_and_apply("force-off", 0, action="sleep")
         self.assertFalse(ok)
@@ -163,7 +163,7 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
         mock_pk.assert_not_called()
 
     def test_6_installer_failure_reports_error(self):
-        with mock.patch.object(gpu_page, "_pkexec", return_value=(False, "pkexec: auth failed")):
+        with mock.patch.object(gpu_page, "_run_helper", return_value=(False, "pkexec: auth failed")):
             ok, msg = gpu_page.install_gpu_backend(
                 patch_script=self.installer,
                 gpu_script=self.gpu_script,
@@ -175,7 +175,7 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
         self.assertIn("auth failed", msg)
 
         # Even if pkexec exits 0, if files are still not ready, install_gpu_backend must fail
-        with mock.patch.object(gpu_page, "_pkexec", return_value=(True, "done")):
+        with mock.patch.object(gpu_page, "_run_helper", return_value=(True, "done")):
             ok2, msg2 = gpu_page.install_gpu_backend(
                 patch_script=self.installer,
                 gpu_script=self.gpu_script,
@@ -195,7 +195,7 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
             mock.patch.object(gpu_page, "GPU_HANDLES_DST", self.handles_dst),
         ):
             # Case A: pkexec / gpu-power-state.sh fails
-            with mock.patch.object(gpu_page, "_pkexec", return_value=(False, "gpu-power: held by swaync")):
+            with mock.patch.object(gpu_page, "_run_helper", return_value=(False, "gpu-power: held by swaync")):
                 ok, msg = gpu_page._write_policy_and_apply("force-off", 0, action="sleep")
             self.assertFalse(ok)
             self.assertIn("swaync", msg)
@@ -203,7 +203,7 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
             # Case B: pkexec exits 0 (policy written), but GPU is still IN_USE -> must NOT report success
             fake_busy = gpu_power_fsm.GpuPowerSnapshot(state=gpu_power_fsm.GpuPowerState.IN_USE)
             with (
-                mock.patch.object(gpu_page, "_pkexec", return_value=(True, "")),
+                mock.patch.object(gpu_page, "_run_helper", return_value=(True, "")),
                 mock.patch.object(gpu_power_fsm, "inspect_dgpu_state", return_value=fake_busy),
             ):
                 ok_b, msg_b = gpu_page._write_policy_and_apply("force-off", 0, action="sleep")
@@ -213,7 +213,7 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
             # Case C: sleep succeeds and GPU actually reaches PCI_DEVICE_REMOVED -> returns True
             fake_off = gpu_power_fsm.GpuPowerSnapshot(state=gpu_power_fsm.GpuPowerState.PCI_DEVICE_REMOVED)
             with (
-                mock.patch.object(gpu_page, "_pkexec", return_value=(True, "")),
+                mock.patch.object(gpu_page, "_run_helper", return_value=(True, "")),
                 mock.patch.object(gpu_power_fsm, "inspect_dgpu_state", return_value=fake_off),
             ):
                 ok_c, _ = gpu_page._write_policy_and_apply("force-off", 0, action="sleep")

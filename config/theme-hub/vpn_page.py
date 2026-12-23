@@ -45,10 +45,6 @@ SYNC_MODES = [
 ]
 
 
-def _pkexec_script(script: str, timeout: float = 45.0) -> tuple[bool, str]:
-    return sp.run_privileged_script(script, timeout=timeout)
-
-
 def _updater_bin() -> str:
     return str(LOCAL_UPDATER if LOCAL_UPDATER.is_file() else SYS_UPDATER)
 
@@ -675,11 +671,11 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
 
         threading.Thread(target=_w, daemon=True).start()
 
-    def _run_priv(cmd_script: str, start_toast: str, ok_toast: str, on_ok=None, timeout: float = 45.0):
+    def _run_priv(helper_args: list[str], start_toast: str, ok_toast: str, on_ok=None, timeout: float = 45.0):
         win.show_toast(start_toast)
 
         def _w():
-            ok, msg = _pkexec_script(cmd_script, timeout=timeout)
+            ok, msg = sp.run_privileged_helper(helper_args, timeout=timeout)
 
             def _after():
                 if ok:
@@ -699,7 +695,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
 
     if fix_btn is not None and fix_row is not None:
         fix_btn.connect("clicked", lambda *_: _run_priv(
-            f"bash {shlex.quote(str(FIX_SCRIPT))}",
+            ["vpn-install-helper"],
             "Устанавливаю фикс автообновлятора Xray…",
             "Автообновлятор Xray исправлен и синхронизирован",
             on_ok=lambda: fix_row.set_visible(False),
@@ -708,17 +704,17 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
 
     check_btn.connect("clicked", lambda *_: (win.show_toast("Проверяю туннель Xray…"), _refresh_status()))
     restart_btn.connect("clicked", lambda *_: _run_priv(
-        "systemctl restart xray.service",
+        ["service", "restart", "xray.service"],
         "Перезапускаю xray.service…",
         "Служба Xray перезапущена",
     ))
     toggle_btn.connect("clicked", lambda b: _run_priv(
-        "systemctl stop xray.service" if getattr(b, "_svc_running", False) else "systemctl start xray.service",
+        ["service", "stop" if getattr(b, "_svc_running", False) else "start", "xray.service"],
         "Переключаю xray.service…",
         "Состояние Xray обновлено",
     ))
     rollback_btn.connect("clicked", lambda *_: _run_priv(
-        f"{shlex.quote(_updater_bin())} rollback",
+        ["vpn-rollback"],
         "Откатываю к config.json.bak…",
         "Выполнен откат к резервной копии",
     ))
@@ -745,17 +741,11 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
             win.show_toast("Вставьте корректную ссылку, начинающуюся с vless://")
             return
         had_cfg = Path("/etc/xray/config.json").is_file()
-        pre_cmds = []
-        if not shutil.which("xray"):
-            pre_cmds.append("pacman -S --needed --noconfirm xray")
+        helper_args = ["vpn-apply-uri", uri]
         if FIX_SCRIPT.is_file() and _needs_system_updater_fix():
-            pre_cmds.append(f"bash {shlex.quote(str(FIX_SCRIPT))}")
-        else:
-            pre_cmds.append("mkdir -p /etc/xray && chmod 755 /etc/xray")
-        cmd_apply = f"python3 {shlex.quote(_updater_bin())} apply-uri {shlex.quote(uri)} --mode manual"
+            helper_args.append("--install-helper")
         if not probe_sw.get_active():
-            cmd_apply += " --skip-probe"
-        pre_cmds.append(cmd_apply)
+            helper_args.append("--skip-probe")
 
         def _after_apply():
             vless_entry.set_text("")
@@ -764,7 +754,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
                 win.show_toast("VPS активирован и системный прокси включён")
 
         _run_priv(
-            "\n".join(pre_cmds),
+            helper_args,
             "Проверяю и применяю новый VPS…",
             "Новый VPS проверен и активирован",
             on_ok=_after_apply,
@@ -773,7 +763,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
 
     apply_vless_btn.connect("clicked", _on_apply_vless)
 
-    def _build_save_cmd() -> str:
+    def _build_save_args() -> list[str]:
         sm = SYNC_MODES[mode_row.get_selected()][0]
         af = "1" if failover_sw.get_active() else "0"
         kf = "1" if frag_sw.get_active() else "0"
@@ -781,27 +771,25 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
         nf = filter_row.get_text().strip()
         su = sub_url_row.get_text().strip()
         parts = [
-            shlex.quote(_updater_bin()),
-            "save-settings",
-            "--sync-mode", shlex.quote(sm),
+            "--sync-mode", sm,
             "--auto-failover", af,
             "--keep-fragment", kf,
-            "--node-filter", shlex.quote(nf),
+            "--node-filter", nf,
             "--timer", tmr,
         ]
         if su.startswith(("http://", "https://")):
-            parts.extend(["--sub-url", shlex.quote(su)])
-        return " ".join(parts)
+            parts.extend(["--sub-url", su])
+        return parts
 
     save_pol_btn.connect("clicked", lambda *_: _run_priv(
-        _build_save_cmd(),
+        ["vpn-save-settings", *_build_save_args()],
         "Сохраняю политику VPN / VPS…",
         "Политика VPN / VPS сохранена",
         on_ok=lambda: sub_url_row.set_text(""),
     ))
 
     sync_now_btn.connect("clicked", lambda *_: _run_priv(
-        f"{_build_save_cmd()} && {shlex.quote(_updater_bin())} sync --force-from-sub",
+        ["vpn-sync", *_build_save_args()],
         "Проверяю подписку и подстраиваю VPS…",
         "Проверка и синхронизация завершены",
         on_ok=lambda: sub_url_row.set_text(""),

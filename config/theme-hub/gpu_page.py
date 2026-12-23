@@ -137,8 +137,8 @@ def _ensure_polkit_agent() -> None:
             return
 
 
-def _pkexec(script: str, timeout: float = 45.0) -> tuple[bool, str]:
-    return sp.run_privileged_script(script, timeout=timeout)
+def _run_helper(args: list[str], timeout: float = 45.0) -> tuple[bool, str]:
+    return sp.run_privileged_helper(args, timeout=timeout)
 
 
 def _read_gpu_telemetry() -> dict:
@@ -470,7 +470,7 @@ def install_gpu_backend(
     if not installer_p.is_file():
         return False, f"Установщик GPU backend не найден: {installer_p}"
 
-    ok, msg = _pkexec(f"bash {shlex.quote(str(installer_p))}")
+    ok, msg = _run_helper(["gpu-install-backend"])
     if not ok:
         return False, msg or "Установщик GPU backend завершился с ошибкой"
 
@@ -542,36 +542,7 @@ def _write_policy_and_apply(
     if action == "tdp" and int(tdp_w) <= 0:
         return False, "Некорректный лимит TDP (должен быть > 0 Вт)"
 
-    cmds = [
-        "set -euo pipefail",
-        "cat > /etc/gpu-power-policy.conf <<'EOF'",
-        f"MODE={mode}",
-        f"TDP_WATTS={int(tdp_w)}",
-        "EOF",
-        "chmod 644 /etc/gpu-power-policy.conf",
-    ]
-    if action == "sleep":
-        cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} sleep")
-    elif action == "wake":
-        cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} wake")
-        if tdp_w > 0:
-            cmds.append(f"if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi -i 0 -pl {int(tdp_w)}; fi")
-    elif action == "tdp":
-        cmds.append("command -v nvidia-smi >/dev/null 2>&1 || { echo 'nvidia-smi не найден' >&2; exit 1; }")
-        cmds.append(f"nvidia-smi -i 0 -pl {int(tdp_w)}")
-    elif action == "policy":
-        if mode == "force-off":
-            cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} sleep")
-        elif mode == "force-on":
-            cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} wake")
-            if tdp_w > 0:
-                cmds.append(f"if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi -i 0 -pl {int(tdp_w)}; fi")
-        elif mode == "auto":
-            cmds.append(f"{shlex.quote(str(GPU_SCRIPT))} auto")
-            if tdp_w > 0:
-                cmds.append(f"if command -v nvidia-smi >/dev/null 2>&1 && [ -e /dev/nvidia0 ]; then nvidia-smi -i 0 -pl {int(tdp_w)}; fi")
-
-    ok, msg = _pkexec("\n".join(cmds))
+    ok, msg = _run_helper(["gpu-policy", mode, str(int(tdp_w)), action or "none"])
     if not ok:
         return False, msg or "Команда управления GPU завершилась с ошибкой"
 
@@ -617,7 +588,7 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
                 fresh = gpu_detect.detect_gpus(use_cache=False)
                 if not fresh.get("has_dgpu"):
                     # Пробуем мягкий rescan PCI на случай, если dGPU была снята с шины
-                    _pkexec("echo 1 > /sys/bus/pci/rescan && sleep 0.6", timeout=20.0)
+                    _run_helper(["pci-rescan"], timeout=20.0)
                     fresh = gpu_detect.detect_gpus(use_cache=False)
                 def _ui():
                     if fresh.get("has_dgpu"):
@@ -773,7 +744,7 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
             def _on_asus_dgpu(*_, _tv=target_val):
                 win.show_toast(f"Переключаю ASUS ACPI dgpu_disable={_tv} (понадобится перезагрузка)…")
                 def _w():
-                    ok, msg = _pkexec(f"asusctl armoury set dgpu_disable {_tv}")
+                    ok, msg = _run_helper(["asus-dgpu-disable", str(_tv)])
                     GLib.idle_add(lambda: (
                         win.show_toast(
                             f"ASUS dgpu_disable={_tv} установлен — перезагрузите ПК для применения"

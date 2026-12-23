@@ -34,10 +34,6 @@ def _read_txt(path: str | Path) -> str:
         return ""
 
 
-def _pkexec(cmd_str: str) -> tuple[bool, str]:
-    return sp.run_privileged_script(cmd_str, timeout=30.0)
-
-
 def _parse_lspci_all() -> list[dict]:
     rc, out, _ = sp.run_cmd(["lspci", "-Dnnk"], timeout=4.0)
     if rc != 0 or not out:
@@ -409,7 +405,7 @@ def _show_device_properties(win, dev: dict, on_refresh):
             val = "0" if en else "1"
             uid = dev["usb_id"]
             def _w():
-                ok, err = _pkexec(f"echo {val} > /sys/bus/usb/devices/{uid}/authorized")
+                ok, err = sp.run_privileged_helper(["usb-authorize", str(uid), str(val)], timeout=30.0)
                 GLib.idle_add(lambda: (
                     win.show_toast("Состояние USB изменено" if ok else f"Ошибка: {err[:60]}"),
                     dlg.close(),
@@ -559,7 +555,7 @@ def build_devices_page(win) -> Adw.PreferencesPage:
 
     def _on_udev_trigger(*_):
         def _w():
-            ok, err = _pkexec("udevadm trigger --action=change")
+            ok, err = sp.run_privileged_helper(["udev-trigger"], timeout=30.0)
             GLib.idle_add(lambda: (
                 win.show_toast("Шина устройств пересканирована (udev)" if ok else f"Ошибка: {err[:60]}"),
                 _scan_async(),

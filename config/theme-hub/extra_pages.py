@@ -64,10 +64,6 @@ def _dir_size_fast(path: Path) -> int:
     return total
 
 
-def _pkexec_sh(script: str, timeout: float = 120.0) -> tuple[bool, str]:
-    return sp.run_privileged_script(script, timeout=timeout)
-
-
 # ===================================================== 1. ДИСПЛЕЙ (WDISPLAYS)
 TRANSFORMS = [
     ("normal", "0° — Обычная"),
@@ -1253,7 +1249,7 @@ def build_apps_page(win) -> Adw.PreferencesPage:
                     rc, _, err = sp.run_cmd(["flatpak", "uninstall", "-y", pkg["id"]], timeout=120.0)
                     ok = rc == 0
                 else:
-                    ok, err = _pkexec_sh(f"pacman -Rns --noconfirm -- '{pkg['id']}'")
+                    ok, err = sp.run_privileged_helper(["pkg-remove", str(pkg["id"])], timeout=120.0)
                 GLib.idle_add(_after_action, ok, f"Удалено: {pkg['name']}" if ok else f"Ошибка удаления: {err[:80]}")
 
             threading.Thread(target=_w, daemon=True).start()
@@ -1308,14 +1304,14 @@ def build_apps_page(win) -> Adw.PreferencesPage:
     btn_cache.connect("clicked", lambda *_: threading.Thread(
         target=lambda: GLib.idle_add(_after_action, *(
             lambda ok, err: (ok, "Кэш пакетов очищен" if ok else f"Ошибка: {err[:70]}")
-        )(*_pkexec_sh("if command -v paccache >/dev/null; then paccache -rk0 || true; paccache -ruk0 || true; else yes | pacman -Scc || true; fi; rm -rf /var/cache/pacman/pkg/download-* 2>/dev/null || true"))),
+        )(*sp.run_privileged_helper(["pkg-clean-cache"], timeout=120.0))),
         daemon=True,
     ).start())
 
     btn_orph.connect("clicked", lambda *_: threading.Thread(
         target=lambda: GLib.idle_add(_after_action, *(
             lambda ok, err: (ok, "Осиротевшие пакеты удалены" if ok else f"Ошибка: {err[:70]}")
-        )(*_pkexec_sh("orph=$(pacman -Qdtq); [ -n \"$orph\" ] && pacman -Rns --noconfirm $orph || true"))),
+        )(*sp.run_privileged_helper(["pkg-remove-orphans"], timeout=180.0))),
         daemon=True,
     ).start())
 
@@ -1463,7 +1459,7 @@ def build_firewall_page(win) -> Adw.PreferencesPage:
         def _toggle_pm_clicked(_b):
             want_stop = pm_active[0]
             def _worker():
-                ok, err = _pkexec_sh(f"systemctl {'stop' if want_stop else 'start'} portmaster")
+                ok, err = sp.run_privileged_helper(["service", "stop" if want_stop else "start", "portmaster"], timeout=45.0)
                 def _ui():
                     if ok:
                         pm_active[0] = not want_stop
@@ -1518,16 +1514,18 @@ def build_firewall_page(win) -> Adw.PreferencesPage:
 
     def _apply_fw(*_):
         sp.atomic_write(FW_STATE_PATH, json.dumps(fw, ensure_ascii=False, indent=2) + "\n")
-        conf_txt = _build_nftables_conf(fw)
 
         def _w():
             if fw.get("enabled"):
-                with tempfile.NamedTemporaryFile("w", delete=False, suffix=".nft", encoding="utf-8") as tf:
-                    tf.write(conf_txt)
-                    tmp_p = tf.name
-                ok, err = _pkexec_sh(f"cp '{tmp_p}' /etc/nftables.conf && rm -f '{tmp_p}' && systemctl enable --now nftables && systemctl reload-or-restart nftables")
+                argv = ["firewall-apply"]
+                for preset in (fw.get("presets") or []):
+                    argv.extend(["--preset", str(preset)])
+                cports = str(fw.get("custom_ports", "")).strip()
+                if cports:
+                    argv.extend(["--custom-ports", cports])
+                ok, err = sp.run_privileged_helper(argv, timeout=45.0)
             else:
-                ok, err = _pkexec_sh("systemctl disable --now nftables && nft flush ruleset")
+                ok, err = sp.run_privileged_helper(["firewall-disable"], timeout=45.0)
             GLib.idle_add(win.show_toast, "Правила брандмауэра применены" if ok else f"Ошибка: {err[:80]}")
 
         threading.Thread(target=_w, daemon=True).start()
@@ -1857,7 +1855,7 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
                 win.show_toast(f"Перезапущено: {u}")
             else:
                 def _sys_restart(unit=u):
-                    ok, err = _pkexec_sh(f"systemctl restart {shlex.quote(unit)}")
+                    ok, err = sp.run_privileged_helper(["service", "restart", unit], timeout=45.0)
                     msg = f"Перезапущено: {unit}" if ok else f"Ошибка перезапуска {unit}: {(err or 'отменено')[:60]}"
                     GLib.idle_add(win.show_toast, msg)
                 threading.Thread(target=_sys_restart, daemon=True).start()
@@ -2109,7 +2107,7 @@ def build_capture_page(win) -> Adw.PreferencesPage:
         inst_b.add_css_class("suggested-action")
         def _install_wf(*_):
             def _worker():
-                ok, err = _pkexec_sh("pacman -S --noconfirm --needed wf-recorder slurp")
+                ok, err = sp.run_privileged_helper(["pkg-install-recorder"], timeout=180.0)
                 msg = "wf-recorder установлен! Переоткройте вкладку." if ok else f"Ошибка установки: {(err or 'отменено')[:70]}"
                 GLib.idle_add(win.show_toast, msg)
             threading.Thread(target=_worker, daemon=True).start()

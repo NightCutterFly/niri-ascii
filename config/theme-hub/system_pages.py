@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -174,38 +175,72 @@ def build_terminal_cmd(title: str, sh_cmd: str) -> list[str] | None:
     return None
 
 
-def run_privileged_script(script: str, timeout: float = 60.0) -> tuple[bool, str]:
-    """
-    Запускает shell-скрипт с правами root:
-      1) Через pkexec /bin/bash <tmp_script> (без && в argv — ноль багов разметки в polkit-gnome).
-      2) Если GUI polkit-агент отсутствует в системе — открывает окно терминала (kitty/foot/alacritty) с sudo.
-    """
-    fd, tmp_sh = tempfile.mkstemp(prefix="th-priv-", suffix=".sh")
-    rc_file = tmp_sh + ".rc"
+PRIVILEGED_HELPER = Path("/usr/local/libexec/niri-ascii/niri-ascii-helper")
+
+
+def _validate_privileged_helper(helper_path: Path | None = None) -> tuple[bool, str]:
+    hp = helper_path if helper_path is not None else PRIVILEGED_HELPER
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("#!/usr/bin/env bash\nset -e\n" + script.rstrip() + "\n")
-        os.chmod(tmp_sh, 0o700)
+        st = os.lstat(hp)
+    except FileNotFoundError:
+        return (
+            False,
+            f"Системный helper {hp} не установлен. Установите его: "
+            "sudo install -D -m 0755 -o root -g root "
+            "~/.config/theme-hub/niri-ascii-helper.py /usr/local/libexec/niri-ascii/niri-ascii-helper",
+        )
+    except OSError as exc:
+        return False, f"Не удалось проверить {hp}: {exc}"
+    if not stat.S_ISREG(st.st_mode):
+        return False, f"Системный helper {hp} не является обычным файлом (симлинки запрещены)"
+    if st.st_uid != 0:
+        return False, f"Системный helper {hp} должен принадлежать root (uid=0, найдено {st.st_uid})"
+    if (st.st_mode & 0o111) == 0:
+        return False, f"Системный helper {hp} не имеет бита исполнения"
+    if (st.st_mode & 0o022) != 0:
+        return False, f"Системный helper {hp} доступен на запись группе/всем — требуется chmod 0755"
+    return True, ""
 
-        err = ""
-        if shutil.which("pkexec"):
-            has_agent = ensure_polkit_agent()
-            if has_agent:
-                rc, out, err = run_cmd(["pkexec", "/bin/bash", tmp_sh], timeout=timeout)
-                if rc == 0:
-                    return True, (out or err).strip()
-                if "textual authentication agent" not in err and "No authentication agent" not in err:
-                    return False, (err or out).strip()
 
-        # Фолбэк через терминал с sudo, если в системе не установлен polkit-агент
-        if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+def run_privileged_helper(
+    args: list[str],
+    timeout: float = 60.0,
+    helper_path: Path | None = None,
+) -> tuple[bool, str]:
+    """
+    Вызывает фиксированный root-owned helper /usr/local/libexec/niri-ascii/niri-ascii-helper
+    с закрытым списком подкоманд (без временных shell-скриптов и без /bin/bash).
+      1) Через pkexec <helper> <args...>.
+      2) Если GUI polkit-агент отсутствует — открывает терминал с sudo <helper> <args...>.
+    """
+    hp = helper_path if helper_path is not None else PRIVILEGED_HELPER
+    ok_hp, err_hp = _validate_privileged_helper(hp)
+    if not ok_hp:
+        return False, err_hp
+
+    cmd_args = [str(a) for a in args]
+    err = ""
+    if shutil.which("pkexec"):
+        has_agent = ensure_polkit_agent()
+        if has_agent:
+            rc, out, err = run_cmd(["pkexec", str(hp), *cmd_args], timeout=timeout)
+            if rc == 0:
+                return True, (out or err).strip()
+            if "textual authentication agent" not in err and "No authentication agent" not in err:
+                return False, (err or out).strip()
+
+    # Фолбэк через терминал с sudo, если в системе не установлен polkit-агент
+    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+        rc_fd, rc_file = tempfile.mkstemp(prefix="th-rc-", suffix=".rc")
+        os.close(rc_fd)
+        try:
+            quoted_cmd = " ".join(shlex.quote(str(x)) for x in [str(hp), *cmd_args])
             wrap = (
-                f"echo 'Требуются права администратора (пароль скрыт при вводе):'; "
-                f"sudo /bin/bash {shlex.quote(tmp_sh)}; "
+                "echo 'Требуются права администратора (пароль скрыт при вводе):'; "
+                f"sudo {quoted_cmd}; "
                 f"echo $? > {shlex.quote(rc_file)}"
             )
             term_cmd = build_terminal_cmd("Права администратора (Theme Hub)", wrap)
-
             if term_cmd is not None:
                 trc, tout, terr = run_cmd(term_cmd, timeout=max(timeout, 90.0))
                 if os.path.isfile(rc_file):
@@ -215,15 +250,14 @@ def run_privileged_script(script: str, timeout: float = 60.0) -> tuple[bool, str
                     except Exception:
                         pass
                 return trc == 0, (terr or tout).strip()
-
-        return False, err or "Не установлен GUI-агент Polkit (установите polkit-gnome)"
-    finally:
-        for p in (tmp_sh, rc_file):
+        finally:
             try:
-                if os.path.exists(p):
-                    os.unlink(p)
+                if os.path.exists(rc_file):
+                    os.unlink(rc_file)
             except OSError:
                 pass
+
+    return False, err or "Не установлен GUI-агент Polkit (установите polkit-gnome)"
 
 
 def validate_niri() -> tuple[bool, str]:
@@ -750,7 +784,7 @@ def build_power_page(win) -> Adw.PreferencesPage:
             val = int(lim_opts[r.get_selected()])
             def _worker():
                 def _priv_write(p: Path, v: int) -> tuple[bool, str]:
-                    return run_privileged_script(f"printf '%s\\n' {v} > {shlex.quote(str(p))}", timeout=15.0)
+                    return run_privileged_helper(["battery-limit", p.parent.name, str(v)], timeout=15.0)
                 res = _bctl.set_charge_threshold(
                     val,
                     privileged_writer=_priv_write,

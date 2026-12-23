@@ -560,7 +560,7 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
         def _on_ds4_fix(_b):
             win.show_toast("Применяю фикс DualShock 4 (Bluetooth + LED)…")
             def _w():
-                ok, msg = sp.run_privileged_script(f"bash {shlex.quote(str(ds4_fix_script))}", timeout=45.0)
+                ok, msg = sp.run_privileged_helper(["gamepad-fix-ds4"], timeout=45.0)
                 GLib.idle_add(lambda: (
                     win.show_toast("DualShock 4 настроен (BlueZ + права LED)!" if ok else f"Ошибка: {msg[:70]}"),
                     ds4_fix_row.set_visible(False) if ok else None,
@@ -969,39 +969,16 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
             _write_direct()
             win.show_toast(f"Подсветка геймпада: {label}")
         except PermissionError:
-            # Нет прав на LED -> применяем цвет и сразу ставим постоянное udev-правило 71-sony-controller-leds.rules
-            udev_rule_body = (
-                "cat > /etc/udev/rules.d/71-sony-controller-leds.rules <<'EOF'\n"
-                "# Разрешаем запись в RGB-подсветку (Lightbar) контроллеров Sony DualShock 4 и DualSense\n"
-                "ACTION==\"add|change\", SUBSYSTEM==\"leds\", DEVPATH==\"*054C:05C4*|*054C:09CC*|*054C:0CE6*|*054C:0DF2*\", "
-                "RUN+=\"/bin/sh -c 'chmod 666 /sys$devpath/brightness 2>/dev/null || true; chmod 666 /sys$devpath/multi_intensity 2>/dev/null || true'\"\n"
-                "EOF\n"
-                "chmod 644 /etc/udev/rules.d/71-sony-controller-leds.rules\n"
-                "udevadm control --reload-rules 2>/dev/null || true\n"
-            )
             if "multi" in leds:
-                p = leds["multi"]
-                br = 0 if (r + g + b == 0) else 255
-                cmd = (
-                    udev_rule_body
-                    + f"chmod 666 {shlex.quote(str(p / 'multi_intensity'))} {shlex.quote(str(p / 'brightness'))} 2>/dev/null || true\n"
-                    + f"printf '%s\\n' '{r} {g} {b}' > {shlex.quote(str(p / 'multi_intensity'))}\n"
-                    + f"printf '%s\\n' '{br}' > {shlex.quote(str(p / 'brightness'))}\n"
-                )
+                helper_args = ["gamepad-led", str(r), str(g), str(b), "multi", leds["multi"].name]
             else:
-                parts = [udev_rule_body]
-                for ch_k in ("global", "red", "green", "blue"):
-                    if ch_k in leds:
-                        parts.append(f"chmod 666 {shlex.quote(str(leds[ch_k]))} 2>/dev/null || true")
+                led_names = [leds["red"].parent.name, leds["green"].parent.name, leds["blue"].parent.name]
                 if "global" in leds:
-                    parts.append(f"printf '1\\n' > {shlex.quote(str(leds['global']))} 2>/dev/null || true")
-                parts.append(f"printf '{r}\\n' > {shlex.quote(str(leds['red']))}")
-                parts.append(f"printf '{g}\\n' > {shlex.quote(str(leds['green']))}")
-                parts.append(f"printf '{b}\\n' > {shlex.quote(str(leds['blue']))}")
-                cmd = "\n".join(parts) + "\n"
+                    led_names.append(leds["global"].parent.name)
+                helper_args = ["gamepad-led", str(r), str(g), str(b), "rgb", *led_names]
 
             def _w():
-                ok, err = sp.run_privileged_script(cmd, timeout=45.0)
+                ok, err = sp.run_privileged_helper(helper_args, timeout=45.0)
                 GLib.idle_add(lambda: (
                     win.show_toast(f"Подсветка геймпада: {label} (права сохранены навсегда)" if ok else f"Нет прав на LED: {err[:75]}"),
                     False,

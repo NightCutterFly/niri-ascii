@@ -325,6 +325,7 @@ chmod +x "$HOME/.config/eww/start.sh" "$HOME/.config/eww/scripts/"* \
          "$HOME/.config/theme-hub/fix-dualshock.sh" \
          "$HOME/.config/theme-hub/ds4-xbox360.py" \
          "$HOME/.config/theme-hub/gpu-switch-daemon.py" \
+         "$HOME/.config/theme-hub/niri-ascii-helper.py" \
          "$HOME/.config/ascii-lock/build.sh" "$HOME/.config/ascii-lock/lock.sh" \
          "$HOME/.config/ascii-lock/converter.py" "$HOME/.config/ascii-lock/install-login.sh" \
          "$HOME/.config/niri/"*.sh "$HOME/.config/niri/"*.py \
@@ -447,6 +448,24 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   setsid -f python3 "$HOME/.config/theme-hub/welcome.py" --autostart >/dev/null 2>&1 </dev/null
   if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet wireplumber.service 2>/dev/null; then
     systemctl --user restart wireplumber.service >/dev/null 2>&1 || true
+  fi
+fi
+
+# Install fixed privileged helper (/usr/local/libexec/niri-ascii/niri-ascii-helper, root:root 0755)
+PRIV_HELPER_SRC="$REPO_DIR/config/theme-hub/niri-ascii-helper.py"
+PRIV_HELPER_DST="/usr/local/libexec/niri-ascii/niri-ascii-helper"
+if [[ "${NIRI_INSTALL_SKIP_PRIV_HELPER:-0}" != "1" && -f "$PRIV_HELPER_SRC" ]]; then
+  if [[ $EUID -eq 0 ]]; then
+    install -D -m 0755 -o root -g root "$PRIV_HELPER_SRC" "$PRIV_HELPER_DST"
+  elif [[ -t 0 && -t 1 ]] && command -v sudo >/dev/null 2>&1; then
+    if [[ ! -f "$PRIV_HELPER_DST" ]] || ! cmp -s "$PRIV_HELPER_SRC" "$PRIV_HELPER_DST"; then
+      echo "==> Installing privileged helper to $PRIV_HELPER_DST (requires sudo)..."
+      sudo install -D -m 0755 -o root -g root "$PRIV_HELPER_SRC" "$PRIV_HELPER_DST" \
+        || echo "Warning: failed to install $PRIV_HELPER_DST. Run manually: sudo install -D -m 0755 -o root -g root ~/.config/theme-hub/niri-ascii-helper.py $PRIV_HELPER_DST"
+    fi
+  else
+    echo "Note: install privileged helper manually for Theme Hub root actions:"
+    echo "      sudo install -D -m 0755 -o root -g root ~/.config/theme-hub/niri-ascii-helper.py $PRIV_HELPER_DST"
   fi
 fi
 
