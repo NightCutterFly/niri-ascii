@@ -769,7 +769,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
 
     apply_vless_btn.connect("clicked", _on_apply_vless)
 
-    def _build_save_args() -> list[str]:
+    def _build_save_args() -> list[str] | None:
         sm = SYNC_MODES[mode_row.get_selected()][0]
         af = "1" if failover_sw.get_active() else "0"
         kf = "1" if frag_sw.get_active() else "0"
@@ -783,24 +783,41 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
             "--node-filter", nf,
             "--timer", tmr,
         ]
-        if su.startswith(("http://", "https://")):
+        if su:
+            if su.startswith("http://"):
+                win.show_toast("Небезопасная подписка http:// запрещена — укажите https://")
+                return None
+            if not su.startswith("https://"):
+                win.show_toast("URL подписки должен начинаться с https://")
+                return None
             parts.extend(["--sub-url", su])
         return parts
 
-    save_pol_btn.connect("clicked", lambda *_: _run_priv(
-        ["vpn-save-settings", *_build_save_args()],
-        "Сохраняю политику VPN / VPS…",
-        "Политика VPN / VPS сохранена",
-        on_ok=lambda: sub_url_row.set_text(""),
-    ))
+    def _on_save_pol(*_):
+        args = _build_save_args()
+        if args is None:
+            return
+        _run_priv(
+            ["vpn-save-settings", *args],
+            "Сохраняю политику VPN / VPS…",
+            "Политика VPN / VPS сохранена",
+            on_ok=lambda: sub_url_row.set_text(""),
+        )
 
-    sync_now_btn.connect("clicked", lambda *_: _run_priv(
-        ["vpn-sync", *_build_save_args()],
-        "Проверяю подписку и подстраиваю VPS…",
-        "Проверка и синхронизация завершены",
-        on_ok=lambda: sub_url_row.set_text(""),
-        timeout=60.0,
-    ))
+    def _on_sync_now(*_):
+        args = _build_save_args()
+        if args is None:
+            return
+        _run_priv(
+            ["vpn-sync", *args],
+            "Проверяю подписку и подстраиваю VPS…",
+            "Проверка и синхронизация завершены",
+            on_ok=lambda: sub_url_row.set_text(""),
+            timeout=60.0,
+        )
+
+    save_pol_btn.connect("clicked", _on_save_pol)
+    sync_now_btn.connect("clicked", _on_sync_now)
 
     page.connect("map", lambda *_: _refresh_status())
     _refresh_status()

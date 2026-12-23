@@ -32,7 +32,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
+import urllib.error
 import urllib.request
 
 SUB_URL_FILE = Path("/etc/xray/subscription.url")
@@ -243,7 +244,40 @@ def decode_sub_lines(raw: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip().startswith("vless://")]
 
 
+MAX_SUB_BYTES = 2 * 1024 * 1024  # 2 MiB hard cap for subscription response
+
+
+def validate_subscription_url(url: str) -> str:
+    """Разрешает подписки только по HTTPS (защита от подмены узлов в пути)."""
+    u = (url or "").strip()
+    parsed = urlparse(u)
+    scheme = (parsed.scheme or "").lower()
+    if scheme == "http":
+        raise ValueError("Небезопасная подписка http:// запрещена по умолчанию: замените ссылку на https://")
+    if scheme != "https" or not parsed.hostname:
+        raise ValueError("URL подписки должен начинаться с https://")
+    return u
+
+
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Запрещает редирект HTTPS-подписки на небезопасный HTTP или иную схему."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urljoin(req.full_url, newurl)
+        parsed = urlparse(target)
+        if (parsed.scheme or "").lower() != "https" or not parsed.hostname:
+            raise urllib.error.HTTPError(
+                target,
+                code,
+                "Запрещён редирект подписки на небезопасный протокол (требуется https://)",
+                headers,
+                fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
 def fetch_subscription(url: str, http_port: int = 10809, prefer_proxy: bool = False) -> str:
+    url = validate_subscription_url(url)
     last_err = None
     fallback_data = ""
     direct = ("direct", urllib.request.ProxyHandler({}))
@@ -253,12 +287,15 @@ def fetch_subscription(url: str, http_port: int = 10809, prefer_proxy: bool = Fa
     )
     proxy_variants = [proxy, direct] if prefer_proxy else [direct, proxy]
     for mode, handler in proxy_variants:
-        opener = urllib.request.build_opener(handler)
+        opener = urllib.request.build_opener(handler, _HttpsOnlyRedirectHandler())
         for ua in USER_AGENTS:
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "*/*"})
                 with opener.open(req, timeout=15) as resp:
-                    data = resp.read().decode("utf-8", errors="replace").strip()
+                    raw_bytes = resp.read(MAX_SUB_BYTES + 1)
+                if len(raw_bytes) > MAX_SUB_BYTES:
+                    raise RuntimeError(f"Ответ подписки превышает лимит {MAX_SUB_BYTES} байт")
+                data = raw_bytes.decode("utf-8", errors="replace").strip()
                 if not data:
                     continue
                 uris = decode_sub_lines(data)
@@ -267,6 +304,10 @@ def fetch_subscription(url: str, http_port: int = 10809, prefer_proxy: bool = Fa
                     return data
                 fallback_data = data
                 last_err = f"{mode}/{ua}: нет vless:// ({len(data)} bytes)"
+            except urllib.error.HTTPError as e:
+                if "небезопасный протокол" in str(e.reason):
+                    raise RuntimeError(str(e.reason)) from e
+                last_err = f"{mode}/{ua}: {e}"
             except Exception as e:
                 last_err = f"{mode}/{ua}: {e}"
     if fallback_data:
@@ -753,8 +794,10 @@ def cmd_sync(force_from_sub: bool = False) -> int:
         return 0
 
     sub_url = SUB_URL_FILE.read_text(encoding="utf-8").strip()
-    if not sub_url.startswith(("http://", "https://")):
-        msg = "Некорректный URL подписки — конфиг не изменён"
+    try:
+        sub_url = validate_subscription_url(sub_url)
+    except ValueError as exc:
+        msg = str(exc)
         print(f"[xray-sub] {msg}", file=sys.stderr)
         write_status_file(msg, env, cur_healthy, cur_ms)
         return 1
@@ -979,8 +1022,13 @@ def cmd_save_settings(args: argparse.Namespace) -> int:
     if args.node_filter is not None:
         updates["NODE_FILTER"] = args.node_filter.strip()
 
-    if args.sub_url and args.sub_url.strip().startswith(("http://", "https://")):
-        atomic_write(SUB_URL_FILE, args.sub_url.strip() + "\n", mode=0o600)
+    if args.sub_url and args.sub_url.strip():
+        try:
+            validated_url = validate_subscription_url(args.sub_url)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        atomic_write(SUB_URL_FILE, validated_url + "\n", mode=0o600)
 
     if updates:
         save_env(updates)

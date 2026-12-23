@@ -591,8 +591,8 @@ def _validate_vpn_settings(args: argparse.Namespace) -> list[str] | int:
         err2 = _check_no_ctrl(args.sub_url, 2048, "sub-url")
         if err2:
             return _die(err2)
-        if not args.sub_url.startswith(("http://", "https://")):
-            return _die("sub-url должен начинаться с http:// или https://")
+        if not args.sub_url.startswith("https://"):
+            return _die("sub-url должен начинаться с https:// (обычный http:// запрещён)")
         argv.extend(["--sub-url", args.sub_url])
     return argv
 
