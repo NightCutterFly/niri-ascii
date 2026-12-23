@@ -18,7 +18,7 @@ jobs:
       - name: Install build & lint dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libpam0g-dev shellcheck
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libpam0g-dev shellcheck pyflakes3
 
       - name: Check repository whitespace & diff hygiene
         run: git diff --check
@@ -34,6 +34,7 @@ jobs:
           python3 tests/test_firewall_nftables.py
           python3 tests/test_gamepad_led_udev.py
           python3 tests/test_tmp_hygiene.py
+          python3 tests/test_i18n_keys.py
           python3 tests/test_gpu_handles.py
           python3 tests/test_gpu_power_lifecycle.py
           python3 tests/test_gpu_detect_and_daemon.py
@@ -76,9 +77,13 @@ jobs:
             bash -n "$f"
           done
 
-      - name: Check Python syntax (py_compile)
+      - name: Check Python syntax (py_compile) & duplicate dict keys (pyflakes)
         run: |
           python3 -m py_compile $(find . -name '*.py' -not -path './.git/*' | sort)
+          if pyflakes3 config/theme-hub/i18n.py 2>&1 | grep -q "dictionary key"; then
+            pyflakes3 config/theme-hub/i18n.py
+            exit 1
+          fi
 
       - name: Run ShellCheck on main & test scripts
         run: |

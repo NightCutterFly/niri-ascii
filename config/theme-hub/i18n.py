@@ -232,7 +232,7 @@ EN_EXACT: dict[str, str] = {
     "Запись аудиодорожки": "Audio Recording Source",
     "Управление записью": "Recording Control",
     "Собрать готовый GitHub-репозиторий": "Build Portable GitHub Repository",
-    "Собрать": "Build",
+    "Собрать пакет": "Build Repo",
     # Фаервол
     "Межсетевой экран (nftables) и Portmaster": "System Firewall (nftables) & Portmaster",
     "Служба Portmaster": "Portmaster Application Firewall",
@@ -353,7 +353,6 @@ EN_EXACT: dict[str, str] = {
     "Установить фикс": "Install Fix",
     "Перезапустить": "Restart",
     "Остановить": "Stop",
-    "Запустить": "Start",
     "Активный VPS-сервер": "Active VPS Server",
     "Откатить (.bak)": "Rollback (.bak)",
     "Последняя синхронизация": "Last Sync",
@@ -366,7 +365,6 @@ EN_EXACT: dict[str, str] = {
     "Свой VPS (импорт vless://) и обход блокировок": "Custom VPS (Import vless://) & DPI Bypass",
     "Вставьте ключ VLESS Reality/TLS вашего сервера — перед заменой туннель проверится автоматически": "Paste your server's vless:// Reality/TLS URI — tunnel is verified before replacing config",
     "Ключ подключения vless://…": "Connection URI vless://…",
-    "Применить": "Apply",
     "Фрагментация TLS ClientHello (finalmask 10–20)": "TLS ClientHello Fragmentation (finalmask 10–20)",
     "Помогает обходить DPI при установлении Reality/TLS соединения": "Helps bypass DPI during Reality/TLS handshake",
     "Автоподстройка конфигурации VPS и подписка": "VPS Config Auto-Adaptation & Subscription",
@@ -410,10 +408,6 @@ EN_EXACT: dict[str, str] = {
     "Системные и пользовательские службы": "Background Services",
     # Боковая панель (обновлённые)
     "Видеокарта": "Graphics (GPU)",
-    "Геймпады": "Gamepads",
-    "Диспетчер устройств": "Device Manager",
-    "VPN / VPS (Xray)": "VPN / VPS (Xray)",
-    "Обои": "Wallpapers",
     # Макеты (layouts/*.json)
     "Парящие таблетки": "Floating Islands",
     "Раздельные стеклянные модули сверху · Широкая витрина приложений 6×3": "Separate glass modules on top · Wide 6×3 app showcase",
@@ -559,7 +553,7 @@ EN_EXACT: dict[str, str] = {
     "Сохранить бэкап конфигов (.zip)": "Save Config Backup (.zip)",
     "Собрать отчёт об ошибке": "Collect Bug Report",
     "Ядро, lspci, мониторы и логи в один .txt (без VPN и паролей)": "Kernel, lspci, displays, and logs in one .txt (no VPN/passwords)",
-    "Собрать": "Collect",
+    "Собрать отчёт": "Collect Report",
     "Чистые конфиги, install.sh и README в ~/niri-ascii-dotfiles": "Clean configs, install.sh, and README in ~/niri-ascii-dotfiles",
     "Программы для ссылок, папок, медиа и файлов": "Default apps for links, folders, media, and files",
     "Mod+P область · Ctrl+Print экран · Alt+Print окно": "Mod+P region · Ctrl+Print screen · Alt+Print window",
@@ -747,8 +741,6 @@ EN_EXACT: dict[str, str] = {
     "Таймер выключения не запущен": "Shutdown timer is not running",
     "Активен · при входе в систему анимация рассыпается поверх рабочего стола Niri": "Active · shatters into desktop on login",
     "Блокировка активна сразу · нажмите «Включить вход», чтобы заменить стартовый экран SDDM": "Lock active · click 'Enable Login' to replace SDDM",
-    "Включить вход…": "Enable Login…",
-    "Обновить вход": "Update Login",
     "Новая тема": "New Theme",
     "Новый макет": "New Layout",
     "Новый хоткей": "New Shortcut",
@@ -804,8 +796,6 @@ EN_EXACT: dict[str, str] = {
     "По размеру ↓": "By size ↓",
     "По имени А–Я": "By name A–Z",
     # VPN
-    "Остановить": "Stop",
-    "Запустить": "Start",
 }
 
 EN_PATTERNS: list[tuple[re.Pattern[str], str]] = [

@@ -1700,7 +1700,7 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
         title="Собрать отчёт об ошибке",
         subtitle="Ядро, lspci, мониторы и логи в один .txt (без VPN и паролей)",
     )
-    dbg_btn = Gtk.Button(label="Собрать", valign=Gtk.Align.CENTER)
+    dbg_btn = Gtk.Button(label="Собрать отчёт", valign=Gtk.Align.CENTER)
 
     def _on_debug_report(*_):
         dbg_btn.set_sensitive(False)
@@ -1735,7 +1735,7 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
             title="Собрать готовый GitHub-репозиторий",
             subtitle="Чистые конфиги, install.sh и README в ~/niri-ascii-dotfiles",
         )
-        gh_btn = Gtk.Button(label="Собрать", valign=Gtk.Align.CENTER)
+        gh_btn = Gtk.Button(label="Собрать пакет", valign=Gtk.Align.CENTER)
         gh_btn.add_css_class("suggested-action")
 
         def _on_build_gh(*_):
