@@ -213,14 +213,16 @@ int capture_screen_bgra(uint8_t *out_bgra, int dst_w, int dst_h) {
     int wl_fd = wl_display_get_fd(dpy);
     int elapsed_ms = 0;
     while (ctx.done == 0 && elapsed_ms < 500) {
+        int prepared = 0;
         while (wl_display_prepare_read(dpy) != 0) {
             if (wl_display_dispatch_pending(dpy) < 0) {
                 ctx.done = -1;
                 break;
             }
         }
+        if (ctx.done == 0) prepared = 1;
         if (ctx.done != 0) {
-            wl_display_cancel_read(dpy);
+            if (prepared) wl_display_cancel_read(dpy);
             break;
         }
         wl_display_flush(dpy);
@@ -824,7 +826,7 @@ int step_and_render_particles(
             pt->x += pt->vx * dt;
             pt->y += pt->vy * dt;
             pt->life -= dt;
-            if (pt->life <= 0.0f) continue;
+            if (pt->life <= 0.0f || !(pt->max_life > 0.0001f)) { pt->life = 0.0f; continue; }
             alpha = pt->life / pt->max_life;
             if (alpha > 1.0f) alpha = 1.0f;
             alpha = alpha * (2.0f - alpha);

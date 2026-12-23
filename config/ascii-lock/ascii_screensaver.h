@@ -242,17 +242,22 @@ static inline void ss_step_fireworks(SsState *st, float dt, int cols, int rows,
                                      uint8_t *rgb, uint8_t *dens, uint8_t *glyph,
                                      const uint8_t *ramp16) {
     size_t cells = (size_t)cols * (size_t)rows;
-    /* Subtle trail decay instead of harsh clear */
-    for (size_t i = 0; i < cells; i++) {
-        int d = (int)dens[i] - (int)(dt * 260.0f);
-        if (d < 0) d = 0;
-        dens[i] = (uint8_t)d;
-        if (d == 0) {
-            glyph[i] = ramp16[0];
-            rgb[i * 3 + 0] = 0; rgb[i * 3 + 1] = 0; rgb[i * 3 + 2] = 0;
-        } else {
-            int ri = (d * 15) / 255;
-            glyph[i] = ramp16[ri];
+    /* Frame-rate-independent trail decay (works cleanly at 240+ Hz too) */
+    st->acc += dt * 260.0f;
+    int dec = (int)st->acc;
+    if (dec > 0) st->acc -= (float)dec;
+    if (dec > 0) {
+        for (size_t i = 0; i < cells; i++) {
+            int d = (int)dens[i] - dec;
+            if (d < 0) d = 0;
+            dens[i] = (uint8_t)d;
+            if (d == 0) {
+                glyph[i] = ramp16[0];
+                rgb[i * 3 + 0] = 0; rgb[i * 3 + 1] = 0; rgb[i * 3 + 2] = 0;
+            } else {
+                int ri = (d * 15) / 255;
+                glyph[i] = ramp16[ri];
+            }
         }
     }
 
@@ -990,16 +995,21 @@ static inline void ss_step_boids(SsState *st, float dt, int cols, int rows,
                                  uint8_t *rgb, uint8_t *dens, uint8_t *glyph,
                                  const uint8_t *ramp16) {
     size_t cells = (size_t)cols * (size_t)rows;
-    /* Smooth glowing trail decay */
-    for (size_t i = 0; i < cells; i++) {
-        int d = (int)dens[i] - (int)(dt * 195.0f);
-        if (d < 0) d = 0;
-        dens[i] = (uint8_t)d;
-        if (d == 0) {
-            glyph[i] = ramp16[0];
-            rgb[i * 3 + 0] = 0; rgb[i * 3 + 1] = 0; rgb[i * 3 + 2] = 0;
-        } else {
-            glyph[i] = ramp16[(d * 15) / 255];
+    /* Frame-rate-independent glowing trail decay (works cleanly at 240+ Hz too) */
+    st->acc += dt * 195.0f;
+    int dec = (int)st->acc;
+    if (dec > 0) st->acc -= (float)dec;
+    if (dec > 0) {
+        for (size_t i = 0; i < cells; i++) {
+            int d = (int)dens[i] - dec;
+            if (d < 0) d = 0;
+            dens[i] = (uint8_t)d;
+            if (d == 0) {
+                glyph[i] = ramp16[0];
+                rgb[i * 3 + 0] = 0; rgb[i * 3 + 1] = 0; rgb[i * 3 + 2] = 0;
+            } else {
+                glyph[i] = ramp16[(d * 15) / 255];
+            }
         }
     }
 
@@ -1186,7 +1196,9 @@ static inline void ss_step_blackhole(SsState *st, float dt, int cols, int rows,
     /* 4. Orbiting relativistic plasma sparks spiraling around the accretion disk */
     for (int i = 0; i < 42; i++) {
         float phase = (float)i * 1.6180339f * 6.2831853f;
-        float orbit_r = r_eh * (1.25f + fmodf((float)i * 0.37f - t * 0.22f + 10.0f, 2.65f));
+        float rem = fmodf((float)i * 0.37f - t * 0.22f, 2.65f);
+        if (rem < 0.0f) rem += 2.65f;
+        float orbit_r = r_eh * (1.25f + rem);
         float omega = 2.6f / (0.35f + (orbit_r / r_eh) * 0.55f);
         float a = phase - t * omega;
         float lx = cosf(a) * orbit_r;

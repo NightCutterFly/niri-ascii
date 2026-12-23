@@ -338,7 +338,7 @@ if [[ "${ASCII_LOGIN_TEST_MODE:-0}" != "1" ]]; then
     echo "Предупреждение: не удалось синхронизировать кэш анимаций для greeter (экран входа будет использовать встроенный fallback)." >&2
   fi
   chmod 0755 "$CACHE_DIR"
-  chmod 0644 "$CACHE_DIR"/* 2>/dev/null || true
+  find "$CACHE_DIR" -maxdepth 1 -type f -exec chmod 0644 {} + 2>/dev/null || true
 fi
 
 echo "==> 4/5 Атомарная запись конфигов Greetd, обёрток сессий и Polkit..."

@@ -30,7 +30,9 @@ import json
 import math
 import pwd
 import socket
+import stat
 import struct
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -297,36 +299,60 @@ def read_battery_label() -> str:
 # ============================================================================
 
 def save_handoff_particles(particles: np.ndarray, cols: int, rows: int, bg_u32: int) -> None:
+    tmp_path = None
     try:
         hdr = struct.pack("<8sIIIId", HANDOFF_MAGIC, len(particles), cols, rows, bg_u32, time.time())
-        tmp = HANDOFF_PATH.with_suffix(".tmp")
-        with open(tmp, "wb") as fh:
+        fd, tmp_name = tempfile.mkstemp(prefix=".ascii-handoff-", suffix=".tmp", dir=str(HANDOFF_PATH.parent))
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "wb") as fh:
             fh.write(hdr)
             fh.write(particles.tobytes())
-        os.chmod(tmp, 0o666)
-        tmp.replace(HANDOFF_PATH)
+        os.chmod(tmp_path, 0o644)
+        tmp_path.replace(HANDOFF_PATH)
     except OSError:
-        pass
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def load_handoff_particles(max_age_sec: float = 18.0) -> tuple[np.ndarray, int, int, int] | None:
-    if not HANDOFF_PATH.is_file():
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(HANDOFF_PATH), flags)
+    except OSError:
         return None
     try:
-        hdr_size = struct.calcsize("<8sIIIId")
-        raw = HANDOFF_PATH.read_bytes()
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        with os.fdopen(fd, "rb") as fh:
+            raw = fh.read()
+        fd = -1
         try:
             HANDOFF_PATH.unlink()
         except OSError:
             pass
+        hdr_size = struct.calcsize("<8sIIIId")
         if len(raw) < hdr_size:
             return None
         magic, count, cols, rows, bg_u32, ts = struct.unpack("<8sIIIId", raw[:hdr_size])
-        if magic != HANDOFF_MAGIC or (time.time() - ts) > max_age_sec:
+        if magic != HANDOFF_MAGIC or not math.isfinite(ts) or (time.time() - ts) > max_age_sec:
             return None
         arr = np.frombuffer(raw[hdr_size:], dtype=PARTICLE_DTYPE, count=count).copy()
+        if len(arr) > 0:
+            valid = np.isfinite(arr["max_life"]) & (arr["max_life"] > 0.001) & np.isfinite(arr["life"]) & (arr["life"] > 0.0)
+            arr = arr[valid]
+        if len(arr) == 0:
+            return None
         return arr, int(cols), int(rows), int(bg_u32)
     except Exception:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         return None
 
 

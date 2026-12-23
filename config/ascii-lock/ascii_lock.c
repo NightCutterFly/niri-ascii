@@ -248,6 +248,7 @@ static struct App {
 
     /* аутентификация */
     int wake_fd;
+    int lock_flock_fd;
     volatile int auth_state; /* 0 нет, 1 ок, -1 ошибка */
     int greetd_fd;
     char auth_err[128];
@@ -562,7 +563,7 @@ static int g_recv(int fd, char *buf, size_t cap) {
         if (r <= 0) return -1;
         got += (size_t)r;
     }
-    if (len + 1 > cap) return -1;
+    if ((size_t)len >= cap) return -1;
     got = 0;
     while (got < len) {
         ssize_t r = read(fd, buf + got, len - got);
@@ -1136,41 +1137,59 @@ static void handoff_write(void) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     h.ts = (double)ts.tv_sec + ts.tv_nsec * 1e-9;
-    const char *tmp = HANDOFF_PATH ".tmp";
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    char tmp[128];
+    snprintf(tmp, sizeof tmp, "%s.%d.%lx.tmp", HANDOFF_PATH, (int)getpid(), (unsigned long)ts.tv_nsec);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd < 0) return;
     int ok = write(fd, &h, sizeof h) == (ssize_t)sizeof h &&
              write(fd, A.particles, (size_t)A.np * sizeof(AsciiParticle)) == (ssize_t)((size_t)A.np * sizeof(AsciiParticle));
-    fchmod(fd, 0666);
+    fchmod(fd, 0644);
     close(fd);
-    if (ok) rename(tmp, HANDOFF_PATH);
+    if (ok) {
+        if (rename(tmp, HANDOFF_PATH) != 0) unlink(tmp);
+    } else {
+        unlink(tmp);
+    }
 }
 
 static int handoff_read(void) {
-    int rw = 1;
-    int fd = open(HANDOFF_PATH, O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
-        rw = 0;
-        fd = open(HANDOFF_PATH, O_RDONLY | O_CLOEXEC);
-    }
+    int fd = open(HANDOFF_PATH, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return -1;
-    struct HandoffHdr h;
+    struct stat st;
     int rc = -1;
-    if (read(fd, &h, sizeof h) == (ssize_t)sizeof h && !memcmp(h.magic, "ASHNDOFF", 8) && h.count > 0 && h.count <= ROWS * COLS) {
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        double now = (double)ts.tv_sec + ts.tv_nsec * 1e-9;
-        if (now - h.ts < 20.0) {
-            A.particles = malloc(h.count * sizeof(AsciiParticle));
-            if (A.particles && read(fd, A.particles, h.count * sizeof(AsciiParticle)) == (ssize_t)(h.count * sizeof(AsciiParticle))) {
-                A.np = (int)h.count;
-                A.bg_u32 = h.bg;
-                rc = 0;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        struct HandoffHdr h;
+        if (read(fd, &h, sizeof h) == (ssize_t)sizeof h && !memcmp(h.magic, "ASHNDOFF", 8) && h.count > 0 && h.count <= ROWS * COLS) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            double now = (double)ts.tv_sec + ts.tv_nsec * 1e-9;
+            if (isfinite(h.ts) && now - h.ts >= -2.0 && now - h.ts < 20.0) {
+                A.particles = malloc(h.count * sizeof(AsciiParticle));
+                if (A.particles && read(fd, A.particles, h.count * sizeof(AsciiParticle)) == (ssize_t)(h.count * sizeof(AsciiParticle))) {
+                    int valid = 0;
+                    for (uint32_t i = 0; i < h.count; i++) {
+                        AsciiParticle *pt = &A.particles[i];
+                        if (!isfinite(pt->max_life) || pt->max_life <= 0.001f ||
+                            !isfinite(pt->life) || pt->life <= 0.0f ||
+                            !isfinite(pt->x) || !isfinite(pt->y) ||
+                            !isfinite(pt->vx) || !isfinite(pt->vy) ||
+                            !isfinite(pt->delay)) {
+                            continue;
+                        }
+                        if (pt->life > pt->max_life) pt->life = pt->max_life;
+                        A.particles[valid++] = *pt;
+                    }
+                    if (valid > 0) {
+                        A.np = valid;
+                        A.bg_u32 = h.bg;
+                        rc = 0;
+                    } else {
+                        free(A.particles);
+                        A.particles = NULL;
+                    }
+                }
             }
         }
-    }
-    if (rw) {
-        if (ftruncate(fd, 0) < 0) {}
     }
     close(fd);
     unlink(HANDOFF_PATH);
@@ -1181,7 +1200,7 @@ static int handoff_read(void) {
 static void buf_release(void *data, struct wl_buffer *b) {
     (void)b;
     Buf *bf = data;
-    bf->busy = 0;
+    if (bf->busy > 0) bf->busy--;
 }
 static const struct wl_buffer_listener buf_listener = { .release = buf_release };
 
@@ -1233,14 +1252,16 @@ static void request_frame(void) {
 static void present_buf(int bi) {
     request_frame();
     Buf *b = &A.bufs[bi];
+    int attached = 0;
     for (int i = 0; i < A.nouts; i++) {
         Surf *s = surf_of(&A.outs[i], A.active_kind);
         if (!s->s || !s->configured) continue;
         wl_surface_attach(s->s, b->buf, 0, 0);
         wl_surface_damage_buffer(s->s, 0, 0, BW, BH);
         wl_surface_commit(s->s);
+        attached++;
     }
-    b->busy = 1;
+    if (attached > 0) b->busy += attached;
     A.last_bi = bi;
 }
 
@@ -1464,6 +1485,8 @@ static void start_shatter(void) {
         unlock_now();
         for (int i = 0; i < A.nouts; i++) destroy_surf(&A.outs[i].lock);
         A.phase = PH_SHATTER;
+        /* Если frame_done успел прийти во время PH_HANDOVER roundtrip, перезапускаем цикл кадров */
+        if (!A.frame_cb) A.redraw_pending = 1;
         dbg("handover done");
     }
 }
@@ -1740,7 +1763,26 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
     else if (!strcmp(iface, wp_viewporter_interface.name))
         A.viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
 }
-static void reg_remove(void *d, struct wl_registry *r, uint32_t name) { (void)d; (void)r; (void)name; }
+static void reg_remove(void *d, struct wl_registry *r, uint32_t name) {
+    (void)d; (void)r;
+    for (int i = 0; i < A.nouts; i++) {
+        if (A.outs[i].name != name) continue;
+        int was_driver = (A.driver == &A.outs[i].lock || A.driver == &A.outs[i].ovl);
+        if (A.ptr_surf == &A.outs[i].lock || A.ptr_surf == &A.outs[i].ovl) A.ptr_surf = NULL;
+        destroy_surf(&A.outs[i].lock);
+        destroy_surf(&A.outs[i].ovl);
+        if (A.outs[i].wo) wl_output_destroy(A.outs[i].wo);
+        for (int j = i + 1; j < A.nouts; j++) A.outs[j - 1] = A.outs[j];
+        A.nouts--;
+        memset(&A.outs[A.nouts], 0, sizeof A.outs[A.nouts]);
+        if (was_driver) {
+            if (A.frame_cb) { wl_callback_destroy(A.frame_cb); A.frame_cb = NULL; }
+            A.driver = NULL;
+            A.redraw_pending = 1;
+        }
+        break;
+    }
+}
 static const struct wl_registry_listener app_reg_listener = { .global = reg_global, .global_remove = reg_remove };
 
 /* ------------------------------------------------------------------ main */
@@ -1793,11 +1835,29 @@ static void promote_screensaver_to_lock(void) {
     if (A.mode != M_SCREENSAVER || A.phase != PH_LIVE || A.promoting_lock) return;
     if (!A.lock_mgr) return;
     A.promoting_lock = 1;
+    /* Захватываем ascii-lock.flock, чтобы повторный lock.sh видел активную блокировку и не запускал hyprlock */
+    if (A.lock_flock_fd < 0) {
+        const char *rd = getenv("XDG_RUNTIME_DIR");
+        char lock_lf[300];
+        snprintf(lock_lf, sizeof lock_lf, "%s/ascii-lock.flock", rd ? rd : "/tmp");
+        int lfd = open(lock_lf, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (lfd >= 0) {
+            if (flock(lfd, LOCK_EX | LOCK_NB) == 0) A.lock_flock_fd = lfd;
+            else close(lfd);
+        }
+    }
     if (A.ss_pid_path[0]) { unlink(A.ss_pid_path); A.ss_pid_path[0] = 0; }
     signal(SIGSEGV, crash_handler);
     signal(SIGBUS, crash_handler);
     signal(SIGFPE, crash_handler);
     signal(SIGABRT, crash_handler);
+    /* Освобождаем frame callback от старой ovl-поверхности, иначе после её удаления
+       request_frame() никогда не получит frame_done и lockscreen замёрзнет на первом кадре */
+    if (A.frame_cb) {
+        wl_callback_destroy(A.frame_cb);
+        A.frame_cb = NULL;
+    }
+    A.driver = NULL;
     A.mode = M_LOCK;
     A.active_kind = 0;
     A.promote_t = 0.0f; /* плавно разворачивает HUD ввода пароля поверх текущей анимации */
@@ -1814,9 +1874,16 @@ static void promote_screensaver_to_lock(void) {
     A.lock = ext_session_lock_manager_v1_lock(A.lock_mgr);
     ext_session_lock_v1_add_listener(A.lock, &lock_listener, NULL);
     for (int i = 0; i < A.nouts; i++) create_lock_surface(&A.outs[i]);
-    wl_display_roundtrip(A.dpy);
+    for (int k = 0; k < 6; k++) {
+        wl_display_roundtrip(A.dpy);
+        int all_cfg = 1;
+        for (int i = 0; i < A.nouts; i++)
+            if (A.outs[i].lock.s && !A.outs[i].lock.configured) all_cfg = 0;
+        if (all_cfg) break;
+    }
     /* Тихо убираем временные layer-surfaces поверх уже заблокированного экрана */
     for (int i = 0; i < A.nouts; i++) destroy_surf(&A.outs[i].ovl);
+    A.first_frame = 1;
     A.redraw_pending = 1;
     dbg("promoted screensaver -> lockscreen seamlessly");
 }
@@ -1825,7 +1892,12 @@ static int is_builtin_ss_anim(const char *id) {
     if (!id || !id[0]) return 0;
     return !strcmp(id, "fireworks") || !strcmp(id, "starfield") ||
            !strcmp(id, "ascii-fire") || !strcmp(id, "ascii-donut") ||
-           !strcmp(id, "crt-waves") || !strcmp(id, "random");
+           !strcmp(id, "crt-waves") || !strcmp(id, "matrix") ||
+           !strcmp(id, "cube3d") || !strcmp(id, "tunnel") ||
+           !strcmp(id, "aurora") || !strcmp(id, "metaballs") ||
+           !strcmp(id, "rain") || !strcmp(id, "dna") ||
+           !strcmp(id, "galaxy") || !strcmp(id, "boids") ||
+           !strcmp(id, "blackhole") || !strcmp(id, "random");
 }
 
 int main(int argc, char **argv) {
@@ -1839,6 +1911,7 @@ int main(int argc, char **argv) {
     A.exit_code = 0;
     A.greetd_fd = -1;
     A.wake_fd = -1;
+    A.lock_flock_fd = -1;
     A.promote_t = -1.0f;
     A.rep_delay = 400;
     A.rep_rate = 25;
@@ -1873,6 +1946,7 @@ int main(int argc, char **argv) {
                  A.mode == M_SCREENSAVER ? "ascii-screensaver.flock" : "ascii-lock.flock");
         int fd = open(lf, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) < 0) return 0;
+        if (A.mode == M_LOCK) A.lock_flock_fd = fd;
         if (A.mode == M_SCREENSAVER) {
             /* Не запускаем скринсейвер поверх уже активного экрана блокировки */
             char lock_lf[300];
@@ -1993,7 +2067,11 @@ int main(int argc, char **argv) {
     A.demo_start = mono_s();
 
     while (A.running) {
-        while (wl_display_prepare_read(A.dpy) != 0) wl_display_dispatch_pending(A.dpy);
+        int disp_err = 0;
+        while (wl_display_prepare_read(A.dpy) != 0) {
+            if (wl_display_dispatch_pending(A.dpy) < 0) { disp_err = 1; break; }
+        }
+        if (disp_err) break;
         wl_display_flush(A.dpy);
         struct pollfd pf[2] = { { wl_display_get_fd(A.dpy), POLLIN, 0 }, { A.wake_fd, POLLIN, 0 } };
         int timeout = -1;
