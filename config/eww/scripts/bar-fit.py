@@ -95,23 +95,28 @@ def main() -> int:
                 start_sh = CFG / "eww" / "start.sh"
                 if start_sh.is_file():
                     subprocess.run([str(start_sh)], capture_output=True, timeout=6.0)
+        except (OSError, subprocess.SubprocessError):
+            pass
         finally:
             try:
                 LOCK_PATH.unlink(missing_ok=True)
             except OSError:
                 pass
 
-    subprocess.run(
-        [
-            "eww",
-            "update",
-            f"bar_mode={bar_mode}",
-            f"media_limit={media_limit}",
-            f"scale_w={scale_w}",
-        ],
-        capture_output=True,
-        timeout=2.0,
-    )
+    try:
+        subprocess.run(
+            [
+                "eww",
+                "update",
+                f"bar_mode={bar_mode}",
+                f"media_limit={media_limit}",
+                f"scale_w={scale_w}",
+            ],
+            capture_output=True,
+            timeout=2.0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
     return 0
 
 

@@ -66,15 +66,22 @@ run_rofi() {
 
 # Execute Command
 run_cmd() {
-	polkit_cmd="pkexec env PATH=$PATH DISPLAY=$DISPLAY XAUTHORITY=$XAUTHORITY"
+	local -a polkit_cmd=(
+		pkexec env
+		"PATH=${PATH:-}"
+		"DISPLAY=${DISPLAY:-}"
+		"XAUTHORITY=${XAUTHORITY:-}"
+		"WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
+		"XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}"
+	)
 	if [[ "$1" == '--opt1' ]]; then
-		${polkit_cmd} alacritty
+		"${polkit_cmd[@]}" kitty
 	elif [[ "$1" == '--opt2' ]]; then
-		${polkit_cmd} dbus-run-session thunar
+		"${polkit_cmd[@]}" dbus-run-session thunar
 	elif [[ "$1" == '--opt3' ]]; then
-		${polkit_cmd} geany
+		"${polkit_cmd[@]}" geany
 	elif [[ "$1" == '--opt4' ]]; then
-		${polkit_cmd} alacritty -e ranger
+		"${polkit_cmd[@]}" kitty -e ranger
 	elif [[ "$1" == '--opt5' ]]; then
 		${polkit_cmd} alacritty -e vim
 	fi

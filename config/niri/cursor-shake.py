@@ -84,7 +84,7 @@ def has_bit(mask: int, bit: int) -> bool:
     return bool((mask >> bit) & 1)
 
 
-def get_abs_range(fd: int, code: int) -> tuple[int, int]:
+def get_abs_range(fd: int, code: int) -> tuple[int, int] | None:
     eviocgabs = (2 << 30) | (24 << 16) | (ord("E") << 8) | (0x40 + code)
     buf = bytearray(24)
     try:
@@ -94,7 +94,7 @@ def get_abs_range(fd: int, code: int) -> tuple[int, int]:
             return mn, mx
     except OSError:
         pass
-    return 0, 4000
+    return None
 
 
 class PointerDevice:
@@ -112,11 +112,10 @@ class PointerDevice:
         self.scale_x = 1.0
         self.scale_y = 1.0
         if kind == "abs":
-            mn_x, mx_x = get_abs_range(fd, ABS_MT_POSITION_X)
-            mn_y, mx_y = get_abs_range(fd, ABS_MT_POSITION_Y)
-            if mx_x <= mn_x:
-                mn_x, mx_x = get_abs_range(fd, ABS_X)
-                mn_y, mx_y = get_abs_range(fd, ABS_Y)
+            rx = get_abs_range(fd, ABS_MT_POSITION_X) or get_abs_range(fd, ABS_X) or (0, 4000)
+            ry = get_abs_range(fd, ABS_MT_POSITION_Y) or get_abs_range(fd, ABS_Y) or (0, 4000)
+            mn_x, mx_x = rx
+            mn_y, mx_y = ry
             self.scale_x = 1200.0 / max(1, mx_x - mn_x)
             self.scale_y = 750.0 / max(1, mx_y - mn_y)
         self.slot = 0

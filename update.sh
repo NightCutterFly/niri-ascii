@@ -174,10 +174,28 @@ if [[ -f "$REPO_DIR/config/rofi/launchers/type-7/launcher.sh" ]]; then
   cp -a "$REPO_DIR/config/rofi/launchers/type-7/launcher.sh" "$HOME/.config/rofi/launchers/type-7/launcher.sh"
 fi
 
-# 5. SwayNC (only disable 2FA code button if config exists; install config.json if missing)
+# 5. SwayNC (always keep focus-source.py up to date; install config.json/style.css if missing), Hypridle & Kitty
+mkdir -p "$HOME/.config/swaync"
 if [[ -f "$REPO_DIR/config/swaync/config.json" && ! -f "$HOME/.config/swaync/config.json" ]]; then
-  mkdir -p "$HOME/.config/swaync"
   cp -a "$REPO_DIR/config/swaync/config.json" "$HOME/.config/swaync/config.json"
+fi
+if [[ -f "$REPO_DIR/config/swaync/style.css" && ! -f "$HOME/.config/swaync/style.css" ]]; then
+  cp -a "$REPO_DIR/config/swaync/style.css" "$HOME/.config/swaync/style.css"
+fi
+if [[ -f "$REPO_DIR/config/swaync/focus-source.py" ]]; then
+  install -m 755 "$REPO_DIR/config/swaync/focus-source.py" "$HOME/.config/swaync/focus-source.py"
+fi
+if [[ -f "$REPO_DIR/config/hypr/hypridle.conf" && ! -f "$HOME/.config/hypr/hypridle.conf" ]]; then
+  mkdir -p "$HOME/.config/hypr"
+  cp -a "$REPO_DIR/config/hypr/hypridle.conf" "$HOME/.config/hypr/hypridle.conf"
+fi
+if [[ -d "$REPO_DIR/config/kitty" ]]; then
+  mkdir -p "$HOME/.config/kitty"
+  for kf in "$REPO_DIR/config/kitty/"*; do
+    [[ -f "$kf" ]] || continue
+    kbn="$(basename "$kf")"
+    [[ -f "$HOME/.config/kitty/$kbn" ]] || cp -a "$kf" "$HOME/.config/kitty/$kbn"
+  done
 fi
 
 # 6. ASCII-Lock sources (keep user's ascii-lock/config.json; rebuild C binary based on persistent build hash)

@@ -10,8 +10,8 @@ fi
 
 find_battery() {
   local b
-  for b in /sys/class/power_supply/BAT*; do
-    [[ -r "$b/capacity" && -r "$b/status" ]] || continue
+  for b in /sys/class/power_supply/*; do
+    [[ -r "$b/type" && "$(<"$b/type")" == "Battery" && -r "$b/capacity" && -r "$b/status" ]] || continue
     printf '%s\n' "$b"
     return 0
   done

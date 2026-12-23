@@ -37,7 +37,13 @@ case "${1:-sync}" in
     eww update "timer_input=" "timer_input_open=true" >/dev/null 2>&1 || true
     ;;
   apply-input)
-    raw="${2:-}"
+    if [[ $# -ge 2 ]]; then
+      raw="${2:-}"
+    elif [[ ! -t 0 ]]; then
+      IFS= read -r raw || raw=""
+    else
+      raw=""
+    fi
     mins="${raw//[^0-9]/}"
     if [[ -n "$mins" && -x "$TIMER" ]]; then
       mins=$((10#$mins))

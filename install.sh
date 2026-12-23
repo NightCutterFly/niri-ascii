@@ -435,6 +435,7 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   fi
   pkill -USR1 kitty 2>/dev/null || true
   pkill -f "[n]iri/cursor-shake.py" 2>/dev/null || true
+  sleep 0.2
   setsid -f python3 "$HOME/.config/niri/cursor-shake.py" >/dev/null 2>&1 </dev/null
   if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
     pgrep -f "wl-paste --type text --watch cliphist store" >/dev/null 2>&1 || setsid -f wl-paste --type text --watch cliphist store </dev/null >/dev/null 2>&1

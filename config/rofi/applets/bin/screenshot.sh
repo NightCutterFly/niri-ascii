@@ -65,65 +65,88 @@ run_rofi() {
 }
 
 # Screenshot
-time=`date +%Y-%m-%d-%H-%M-%S`
-geometry=`xrandr | grep 'current' | head -n1 | cut -d',' -f2 | tr -d '[:blank:],current'`
-dir="`xdg-user-dir PICTURES`/Screenshots"
-file="Screenshot_${time}_${geometry}.png"
+time="$(date +%Y-%m-%d-%H-%M-%S)"
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+file="Screenshot_${time}.png"
 
-if [[ ! -d "$dir" ]]; then
-	mkdir -p "$dir"
-fi
+mkdir -p "$dir"
+
+notify_shot() {
+	if command -v notify-send >/dev/null 2>&1; then
+		notify-send -u low "Screenshot" "$1"
+	elif command -v dunstify >/dev/null 2>&1; then
+		dunstify -u low --replace=699 "$1"
+	fi
+}
 
 # notify and view screenshot
 notify_view() {
-	notify_cmd_shot='dunstify -u low --replace=699'
-	${notify_cmd_shot} "Copied to clipboard."
-	viewnior ${dir}/"$file"
 	if [[ -e "$dir/$file" ]]; then
-		${notify_cmd_shot} "Screenshot Saved."
+		notify_shot "Saved & copied: $file"
 	else
-		${notify_cmd_shot} "Screenshot Deleted."
+		notify_shot "Screenshot cancelled."
 	fi
 }
 
 # Copy screenshot to clipboard
 copy_shot () {
-	tee "$file" | xclip -selection clipboard -t image/png
+	if command -v wl-copy >/dev/null 2>&1; then
+		wl-copy < "$dir/$file"
+	elif command -v xclip >/dev/null 2>&1; then
+		xclip -selection clipboard -t image/png < "$dir/$file"
+	fi
 }
 
 # countdown
 countdown () {
-	for sec in `seq $1 -1 1`; do
-		dunstify -t 1000 --replace=699 "Taking shot in : $sec"
+	for sec in $(seq "$1" -1 1); do
+		notify_shot "Taking shot in : $sec"
 		sleep 1
 	done
 }
 
+take_full () {
+	if command -v grim >/dev/null 2>&1; then
+		grim "$dir/$file" && copy_shot
+	elif command -v maim >/dev/null 2>&1; then
+		maim -u -f png "$dir/$file" && copy_shot
+	fi
+}
+
 # take shots
 shotnow () {
-	cd ${dir} && sleep 0.5 && maim -u -f png | copy_shot
+	sleep 0.5 && take_full
 	notify_view
 }
 
 shot5 () {
 	countdown '5'
-	sleep 1 && cd ${dir} && maim -u -f png | copy_shot
+	sleep 1 && take_full
 	notify_view
 }
 
 shot10 () {
 	countdown '10'
-	sleep 1 && cd ${dir} && maim -u -f png | copy_shot
+	sleep 1 && take_full
 	notify_view
 }
 
 shotwin () {
-	cd ${dir} && maim -u -f png -i `xdotool getactivewindow` | copy_shot
-	notify_view
+	if command -v niri >/dev/null 2>&1; then
+		niri msg action screenshot-window
+	else
+		take_full
+		notify_view
+	fi
 }
 
 shotarea () {
-	cd ${dir} && maim -u -f png -s -b 2 -c 0.35,0.55,0.85,0.25 -l | copy_shot
+	if command -v grim >/dev/null 2>&1 && command -v slurp >/dev/null 2>&1; then
+		geom="$(slurp 2>/dev/null || true)"
+		[[ -n "$geom" ]] && grim -g "$geom" "$dir/$file" && copy_shot
+	elif command -v maim >/dev/null 2>&1; then
+		maim -u -f png -s -b 2 -c 0.35,0.55,0.85,0.25 -l "$dir/$file" && copy_shot
+	fi
 	notify_view
 }
 

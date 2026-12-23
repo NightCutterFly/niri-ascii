@@ -23,7 +23,7 @@ while true; do
   if ! pgrep -x eww >/dev/null 2>&1; then
     sleep 0.5
     if [[ ! -f "$HOME/.cache/eww/switching.lock" ]] && ! pgrep -x eww >/dev/null 2>&1 && [[ -z "$NS" || -S "$NS" ]]; then
-      "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
+      "$HOME/.config/eww/start.sh" 8>&- >/dev/null 2>&1 || true
     fi
   fi
   sleep 2

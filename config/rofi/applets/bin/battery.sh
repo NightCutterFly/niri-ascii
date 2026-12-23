@@ -56,7 +56,7 @@ else
 fi
 
 # Discharging
-if [[ $percentage -ge 5 ]] && [[ $percentage -le 19 ]]; then
+if [[ $percentage -ge 0 ]] && [[ $percentage -le 19 ]]; then
     ICON_DISCHRG=""
 elif [[ $percentage -ge 20 ]] && [[ $percentage -le 39 ]]; then
     ICON_DISCHRG=""

@@ -144,7 +144,16 @@ def register_custom_app_path(raw_path: str) -> tuple[bool, str, str]:
     desktop_id = f"niri-custom-{slug}.desktop"
     dst = USER_APPS_DIR / desktop_id
 
-    exec_quoted = shlex.quote(str(p.resolve()))
+    resolved = str(p.resolve())
+    # FreeDesktop Desktop Entry Spec Exec= quoting (double quotes, not shlex single quotes)
+    esc = (
+        resolved.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("`", "\\`")
+        .replace("$", "\\$")
+        .replace("%", "%%")
+    )
+    exec_quoted = f'"{esc}"' if any(c in resolved for c in ' \t\n"\'\\><~|&;$*?#()`') else esc
     desktop_txt = (
         "[Desktop Entry]\n"
         "Type=Application\n"

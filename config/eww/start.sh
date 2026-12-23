@@ -136,7 +136,3 @@ has_readable_input() {
 if has_readable_input; then
   ensure_watcher "$CFG/scripts/esc-watch.py" "NIRI_SOCKET" "$CUR_NS" "$CFG/scripts/esc-watch.py"
 fi
-
-if [[ ! -r "$HOME/.local/share/icons/PapirusFast/index.theme" && -x "$HOME/opencode_EWW/tools/prepare-rofi-icons.sh" ]]; then
-  setsid -f "$HOME/opencode_EWW/tools/prepare-rofi-icons.sh" >/dev/null 2>&1 </dev/null
-fi

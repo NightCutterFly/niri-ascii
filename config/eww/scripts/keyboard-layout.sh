@@ -14,15 +14,16 @@
 set -u
 
 map_name() {
-  case "${1,,}" in
-    *russian*|*"ru"*)   echo "RU" ;;
-    *english*|*american*|*"us"*|*"gb"*|*"uk"*) echo "EN" ;;
-    *ukrain*|*"ua"*)    echo "UA" ;;
-    *belarus*|*"by"*)   echo "BY" ;;
-    *kazakh*|*"kz"*)    echo "KZ" ;;
-    *german*|*"de"*)    echo "DE" ;;
-    *french*|*"fr"*)    echo "FR" ;;
-    *spanish*|*"es"*)   echo "ES" ;;
+  local low=" ${1,,} "
+  case "$low" in
+    *russian*|*" ru "*)       echo "RU" ;;
+    *belarus*|*" by "*)       echo "BY" ;;
+    *ukrain*|*" ua "*)        echo "UA" ;;
+    *english*|*american*|*" us "*|*" (us)"*|*" gb "*|*" (gb)"*|*" uk "*|*" (uk)"*) echo "EN" ;;
+    *kazakh*|*" kz "*)        echo "KZ" ;;
+    *german*|*" de "*)        echo "DE" ;;
+    *french*|*" fr "*)        echo "FR" ;;
+    *spanish*|*" es "*)       echo "ES" ;;
     *) echo "${1:0:2}" | tr '[:lower:]' '[:upper:]' ;;
   esac
 }

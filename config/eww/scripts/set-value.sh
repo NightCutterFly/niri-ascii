@@ -6,7 +6,13 @@
 set -u
 
 kind="${1:-}"
-raw="${2:-}"
+if [[ $# -ge 2 ]]; then
+  raw="${2:-}"
+elif [[ ! -t 0 ]]; then
+  IFS= read -r raw || raw=""
+else
+  raw=""
+fi
 LOG="$HOME/.cache/eww/set-value.log"
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
 

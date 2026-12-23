@@ -21,9 +21,9 @@ STATE_FILE="$CACHE_DIR/night-light.env"
 PROMPT_LOCK="$CACHE_DIR/night-light-prompt.lock"
 mkdir -p "$CACHE_DIR"
 
-# Координаты для расчёта полного заката (Минск) и расписание авторежима
-LAT="53.9"
-LON="27.5"
+# Координаты для расчёта полного заката (по умолчанию Минск; можно задать NIGHT_LIGHT_LAT / NIGHT_LIGHT_LON)
+LAT="${NIGHT_LIGHT_LAT:-53.9}"
+LON="${NIGHT_LIGHT_LON:-27.5}"
 AUTO_ON_TIME="21:00"
 AUTO_OFF_TIME="07:00"
 AUTO_ON_HHMM=2100

@@ -13,22 +13,23 @@ import time
 
 
 def map_short(name: str) -> str:
-    low = name.lower()
-    if "russian" in low or low == "ru":
+    low = name.lower().strip()
+    tokens = {t for t in low.replace("(", " ").replace(")", " ").replace("-", " ").replace("_", " ").split() if t}
+    if "russian" in low or low == "ru" or "ru" in tokens:
         return "RU"
-    if any(k in low for k in ("english", "american", "us", "gb", "uk")):
-        return "EN"
-    if "belarus" in low or low == "by":
+    if "belarus" in low or low == "by" or "by" in tokens:
         return "BY"
-    if "ukrain" in low or low == "ua":
+    if "ukrain" in low or low == "ua" or "ua" in tokens:
         return "UA"
-    if "kazakh" in low or low == "kz":
+    if "english" in low or "american" in low or bool(tokens & {"us", "gb", "uk", "en"}):
+        return "EN"
+    if "kazakh" in low or low == "kz" or "kz" in tokens:
         return "KZ"
-    if "german" in low or low == "de":
+    if "german" in low or low == "de" or "de" in tokens:
         return "DE"
-    if "french" in low or low == "fr":
+    if "french" in low or low == "fr" or "fr" in tokens:
         return "FR"
-    if "spanish" in low or low == "es":
+    if "spanish" in low or low == "es" or "es" in tokens:
         return "ES"
     return (name[:2] or "--").upper()
 

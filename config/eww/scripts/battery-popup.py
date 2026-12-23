@@ -320,7 +320,11 @@ def main():
     if cmd == "limit" and len(sys.argv) >= 3:
         lim = sys.argv[2]
         sys.path.insert(0, os.path.expanduser("~/.config/theme-hub"))
-        import battery_ctl as _bctl
+        try:
+            import battery_ctl as _bctl
+        except ImportError:
+            notify("Модуль battery_ctl недоступен")
+            return
         res = _bctl.set_charge_threshold(
             lim,
             asusctl_runner=_bctl.default_asusctl_runner if shutil.which("asusctl") else None,

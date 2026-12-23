@@ -61,16 +61,17 @@ if [[ "${2:-full}" == "area" ]] && command -v slurp >/dev/null 2>&1; then
 fi
 
 if [[ "$AUDIO_MODE" == "system" ]]; then
-  DEF_MON="$(pactl get-default-sink 2>/dev/null || true).monitor"
-  [[ -n "$DEF_MON" ]] && ARGS+=("--audio=$DEF_MON")
+  DEF_SINK="$(pactl get-default-sink 2>/dev/null || true)"
+  [[ -n "$DEF_SINK" ]] && ARGS+=("--audio=${DEF_SINK}.monitor")
 elif [[ "$AUDIO_MODE" == "mic" ]]; then
   DEF_SRC="$(pactl get-default-source 2>/dev/null || true)"
   [[ -n "$DEF_SRC" ]] && ARGS+=("--audio=$DEF_SRC")
 fi
 
-setsid -f wf-recorder "${ARGS[@]}" >/tmp/wf-recorder.log 2>&1 </dev/null &
+LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/wf-recorder-${UID}.log"
+setsid -f wf-recorder "${ARGS[@]}" >"$LOG_FILE" 2>&1 </dev/null &
 sleep 0.25
-rec_pid="$(pgrep -n -x wf-recorder 2>/dev/null || true)"
+rec_pid="$(pgrep -u "$UID" -n -x wf-recorder 2>/dev/null || true)"
 if [[ -n "$rec_pid" ]]; then
   printf '%s\n' "$rec_pid" > "$PIDFILE"
   notify-send -a "Запись экрана" "Запись началась (${FPS} FPS)" "$OUT_FILE" 2>/dev/null || true

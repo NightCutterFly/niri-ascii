@@ -99,7 +99,7 @@
 ;; Попап батареи: eww опрашивает ТОЛЬКО пока окно battery-popup открыто (0% CPU когда закрыто)
 (defpoll bat_pop
   :interval "2s"
-  :initial `{"charge":"—","health":"—","limit":"","limit_label":"—","power":"—","gpu_label":"GPU","gpu":"—","profile":"balanced","has_asusctl":true,"est_eco":"","est_bal":"","est_perf":""}`
+  :initial `{"charge":"—","health":"—","limit":"","limit_label":"—","power":"—","gpu_label":"GPU","gpu":"—","profile":"balanced","has_asusctl":true,"bar":"","est_eco":"","est_bal":"","est_perf":""}`
   "~/.config/eww/scripts/battery-popup.py json")
 
 ;; Значения, которые подставляются в поля ввода (см. open-value-input.sh)
@@ -1024,7 +1024,9 @@
       :class "pop-timer-input"
       :value timer_input
       :timeout "3s"
-      :onaccept "~/.config/eww/scripts/power-popup.sh apply-input '{}'")
+      :onaccept "~/.config/eww/scripts/power-popup.sh apply-input <<'__EWW_EOF__'
+{}
+__EWW_EOF__")
 
     ;; Основные действия
     (label :class "pop-section" :halign "start" :text {ui_lang == "en" ? "System" : "Система"})
@@ -1087,8 +1089,13 @@
           :class "value-input"
           :hexpand true
           :value input_val
-          :onaccept "~/.config/eww/scripts/set-value.sh ${kind} '{}'; ~/.config/eww/scripts/popup-ctl.sh close-all"
-          :onchange "~/.config/eww/scripts/set-value.sh ${kind} '{}'"
+          :onaccept "~/.config/eww/scripts/set-value.sh ${kind} <<'__EWW_EOF__'
+{}
+__EWW_EOF__
+~/.config/eww/scripts/popup-ctl.sh close-all"
+          :onchange "~/.config/eww/scripts/set-value.sh ${kind} <<'__EWW_EOF__'
+{}
+__EWW_EOF__"
           :timeout "700ms")
         (label :class "value-unit" :text "%"))
 

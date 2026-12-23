@@ -196,8 +196,11 @@ def _default_brightnessctl_runner(dev_name: str, spec: str) -> tuple[int, str, s
     bctl = shutil.which("brightnessctl")
     if not bctl:
         return 127, "", "brightnessctl not found"
+    norm = spec.strip()
+    if norm.startswith("-") and len(norm) > 1:
+        norm = norm[1:] + "-"
     try:
-        r = subprocess.run([bctl, "-d", dev_name, "set", spec], capture_output=True, text=True, timeout=3.0)
+        r = subprocess.run([bctl, "-d", dev_name, "set", "--", norm], capture_output=True, text=True, timeout=3.0)
         return r.returncode, r.stdout or "", r.stderr or ""
     except Exception as exc:
         return 126, "", str(exc)
@@ -290,7 +293,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("value", nargs="?", default="")
     ap.add_argument("--device", default=None)
     ap.add_argument("--sysroot", default="")
-    args = ap.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Normalize leading "-5%" so argparse doesn't treat it as an unknown flag
+    if len(raw_argv) >= 2 and raw_argv[0] == "set" and re.match(r"^-\d+%?$", raw_argv[1]):
+        raw_argv[1] = raw_argv[1][1:] + "-"
+    args = ap.parse_args(raw_argv)
 
     if args.action == "list":
         devs = discover_backlights(sysroot=args.sysroot)
@@ -355,9 +362,12 @@ def main(argv: list[str] | None = None) -> int:
                 cmd = ["ddcutil", "setvcp", "10", "-", re.sub(r"\D", "", val)]
             else:
                 cmd = ["ddcutil", "setvcp", "10", re.sub(r"\D", "", val)]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=4.0)
-            if r.returncode == 0:
-                return 0
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=4.0)
+                if r.returncode == 0:
+                    return 0
+            except Exception as exc:
+                print(f"ddcutil failed: {exc}", file=sys.stderr)
         print(res.message, file=sys.stderr)
         return 1
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+export LC_ALL=C
 
 wifi_iface() {
   nmcli -t -f DEVICE,TYPE device status 2>/dev/null \

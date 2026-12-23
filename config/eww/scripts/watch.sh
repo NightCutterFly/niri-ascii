@@ -119,8 +119,13 @@ backlight_loop() {
 # автоматически поднимаем панель заново и синхронизируем значения.
 watchdog_loop() {
   local eww_pid=""
+  local ns="${NIRI_SOCKET:-}"
+  if [[ -z "$ns" ]]; then
+    ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
+  fi
   while true; do
     sleep 3
+    [[ -n "$ns" && ! -S "$ns" ]] && exit 0
     [[ -f "$CACHE_DIR/switching.lock" ]] && continue
     if [[ -n "$eww_pid" && -r "/proc/$eww_pid/comm" && "$(<"/proc/$eww_pid/comm")" == "eww" ]]; then
       continue
@@ -129,6 +134,7 @@ watchdog_loop() {
     [[ -n "$eww_pid" ]] && continue
     # Повторная проверка через 0.6с, чтобы не мешать плановому перезапуску панели
     sleep 0.6
+    [[ -n "$ns" && ! -S "$ns" ]] && exit 0
     [[ -f "$CACHE_DIR/switching.lock" ]] && continue
     eww_pid="$(pgrep -xo eww 2>/dev/null || true)"
     [[ -n "$eww_pid" ]] && continue
@@ -142,6 +148,8 @@ watchdog_loop() {
     "$CFG/scripts/audio-streams.py" sync >/dev/null 2>&1 || true
   done
 }
+
+trap 'kill 0 2>/dev/null || true' EXIT INT TERM
 
 audio_loop &
 backlight_loop &

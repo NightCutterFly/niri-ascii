@@ -31,7 +31,11 @@ def ensure_niri_socket():
     if os.environ.get("NIRI_SOCKET"):
         return
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    socks = sorted(glob.glob(os.path.join(runtime, "niri*.sock")))
+    socks = sorted(
+        glob.glob(os.path.join(runtime, "niri*.sock")),
+        key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0,
+        reverse=True,
+    )
     if socks:
         os.environ["NIRI_SOCKET"] = socks[0]
 

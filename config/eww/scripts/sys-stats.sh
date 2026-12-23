@@ -35,22 +35,26 @@ cpu_load() {
   echo 0
 }
 
-# --- температура CPU: k10temp предпочтительнее, acpitz как запасной ---
+# --- температура CPU: k10temp/zenpower (AMD), coretemp (Intel), x86_pkg_temp/acpitz как запасные ---
 cpu_temp() {
-  local h z t
-  for h in /sys/class/hwmon/hwmon*/; do
-    [[ "$(<"$h/name")" == "k10temp" ]] 2>/dev/null || continue
-    t="$(<"$h/temp1_input")" 2>/dev/null || continue
-    [[ -n "$t" ]] || continue
-    echo $(( t / 1000 ))
-    return
+  local h z t name ztype
+  for name in k10temp zenpower coretemp; do
+    for h in /sys/class/hwmon/hwmon*/; do
+      [[ "$(<"$h/name")" == "$name" ]] 2>/dev/null || continue
+      t="$(<"$h/temp1_input")" 2>/dev/null || continue
+      [[ -n "$t" ]] || continue
+      echo $(( t / 1000 ))
+      return
+    done
   done
-  for z in /sys/class/thermal/thermal_zone*; do
-    [[ "$(<"$z/type")" == "acpitz" ]] 2>/dev/null || continue
-    t="$(<"$z/temp")" 2>/dev/null || continue
-    [[ -n "$t" ]] || continue
-    echo $(( t / 1000 ))
-    return
+  for ztype in x86_pkg_temp acpitz; do
+    for z in /sys/class/thermal/thermal_zone*; do
+      [[ "$(<"$z/type")" == "$ztype" ]] 2>/dev/null || continue
+      t="$(<"$z/temp")" 2>/dev/null || continue
+      [[ -n "$t" ]] || continue
+      echo $(( t / 1000 ))
+      return
+    done
   done
   echo "--"
 }

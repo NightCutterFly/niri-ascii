@@ -7,6 +7,20 @@ TARGET="${1:-}"
 GPU_RUN=""
 [[ -x "$HOME/.local/bin/gpu-run" ]] && GPU_RUN="$HOME/.local/bin/gpu-run"
 
+desktop_file_exists() {
+  local desk="$1" d
+  for d in "$HOME/.local/share/applications" /usr/local/share/applications /usr/share/applications; do
+    if [[ -r "$d/$desk" ]]; then
+      local exec_bin
+      exec_bin="$(awk -F= '/^Exec=/{print $2; exit}' "$d/$desk" | awk '{print $1}')"
+      exec_bin="${exec_bin%\"}"
+      exec_bin="${exec_bin#\"}"
+      [[ -n "$exec_bin" ]] && command -v "$exec_bin" >/dev/null 2>&1 && return 0
+    fi
+  done
+  return 1
+}
+
 launch_desktop() {
   local desk="$1"
   [[ -n "$desk" ]] || return 1
@@ -15,6 +29,7 @@ launch_desktop() {
     *dolphin*|*thunar*|*nautilus*|*nemo*|*pcmanfm*|*caja*|*spacefm*|*krusader*|*doublecmd*|*files*) ;;
     *) return 1 ;;
   esac
+  desktop_file_exists "$desk" || return 1
   if command -v gtk-launch >/dev/null 2>&1; then
     local -a cmd=(gtk-launch "${desk%.desktop}")
     [[ -n "$TARGET" ]] && cmd+=("$TARGET")

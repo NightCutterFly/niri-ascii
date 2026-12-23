@@ -82,7 +82,9 @@ def num(path):
 
 def battery():
     """Возвращает dict: status, energy_wh, power_w (или None)."""
-    for bat in sorted(glob.glob(p("/sys/class/power_supply/BAT*"))):
+    for bat in sorted(glob.glob(p("/sys/class/power_supply/*"))):
+        if read(bat + "/type") != "Battery":
+            continue
         status = read(bat + "/status")
         if status is None:
             continue
@@ -95,10 +97,10 @@ def battery():
             energy_wh = charge * volt / 1e12 if charge and volt else None
         power = num(bat + "/power_now")  # µW
         if power is not None:
-            power_w = power / 1e6
+            power_w = abs(power) / 1e6
         else:
             cur = num(bat + "/current_now")  # µA
-            power_w = cur * volt / 1e12 if cur is not None and volt else None
+            power_w = abs(cur) * volt / 1e12 if cur is not None and volt else None
         return {"status": status, "energy_wh": energy_wh, "power_w": power_w}
     return None
 
@@ -271,7 +273,9 @@ def _measured(data, prof, gpu):
     """Замеры конкретной пары «режим|dGPU»."""
     e = data.get(f"{prof}|{gpu}")
     if isinstance(e, dict) and int(e.get("n", 0)) >= MIN_SAMPLES:
-        return float(e.get("ema", 0.0))
+        val = float(e.get("ema", 0.0))
+        if val > 0.1:
+            return val
     return None
 
 
@@ -336,11 +340,11 @@ def cmd_bar():
         print("—")
         return
     lw = _live_watts(data, prof, gpu, bat)
-    if lw is not None:
+    if lw is not None and lw > 0.1:
         print(fmt_hours(energy / lw))
         return
     watts, src, mark = estimate(data, prof, gpu, energy)
-    hours = energy / watts
+    hours = energy / max(watts, 0.5)
     print(fmt_hours(hours) + ("" if src == "measured" else mark))
 
 
