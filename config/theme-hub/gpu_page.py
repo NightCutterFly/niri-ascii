@@ -994,7 +994,19 @@ def build_gpu_page(win) -> Adw.PreferencesPage:
             if SWITCH_DAEMON.is_file():
                 rc, out, _ = sp.run_cmd(["python3", str(SWITCH_DAEMON), "migrate-igpu"], timeout=25.0)
                 if rc == 0 and out.strip():
-                    mig_msg = out.strip().splitlines()[-1]
+                    last_line = out.strip().splitlines()[-1]
+                    try:
+                        parsed = json.loads(last_line)
+                        if isinstance(parsed, dict):
+                            m = parsed.get("migrated") or []
+                            if m:
+                                mig_msg = f"Переведено на встройку: {', '.join(str(x) for x in m)}"
+                            elif parsed.get("message"):
+                                mig_msg = str(parsed["message"])
+                        else:
+                            mig_msg = last_line
+                    except Exception:
+                        mig_msg = last_line
             toast = mig_msg or "Процессы переведены на встройку (iGPU)"
             GLib.idle_add(lambda: (
                 win.show_toast(toast),

@@ -309,7 +309,7 @@ def _stop_active_rumble() -> None:
         try:
             if eid >= 0:
                 os.write(fd, EV_STRUCT.pack(0, 0, EV_FF, eid, 0))
-                fcntl.ioctl(fd, EVIOCRMFF, struct.pack("i", eid))
+                fcntl.ioctl(fd, EVIOCRMFF, int(eid))
         except OSError:
             pass
         try:
@@ -1059,6 +1059,7 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
     x360_sw.connect("notify::active", _on_x360_toggle)
 
     def _on_map(*_):
+        _open_selected_pad()
         if state["timer_id"] == 0:
             state["timer_id"] = GLib.timeout_add(16, _poll_events)
 

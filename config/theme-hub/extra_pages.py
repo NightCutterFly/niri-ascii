@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -1457,14 +1458,23 @@ def build_firewall_page(win) -> Adw.PreferencesPage:
             open_pm = Gtk.Button(label="Открыть")
             open_pm.connect("clicked", lambda *_: sp.spawn_bg([pm_bin, "app"] if "portmaster-start" in pm_bin else [pm_bin]))
             pm_box.append(open_pm)
-        toggle_pm = Gtk.Button(label="Остановить" if pm_rc == 0 else "Запустить")
-        toggle_pm.connect("clicked", lambda *_: threading.Thread(
-            target=lambda: (
-                _pkexec_sh(f"systemctl {'stop' if pm_rc == 0 else 'start'} portmaster"),
-                GLib.idle_add(win.show_toast, "Статус Portmaster обновлён"),
-            ),
-            daemon=True,
-        ).start())
+        pm_active = [pm_rc == 0]
+        toggle_pm = Gtk.Button(label="Остановить" if pm_active[0] else "Запустить")
+        def _toggle_pm_clicked(_b):
+            want_stop = pm_active[0]
+            def _worker():
+                ok, err = _pkexec_sh(f"systemctl {'stop' if want_stop else 'start'} portmaster")
+                def _ui():
+                    if ok:
+                        pm_active[0] = not want_stop
+                        toggle_pm.set_label("Остановить" if pm_active[0] else "Запустить")
+                        win.show_toast("Статус Portmaster обновлён")
+                    else:
+                        win.show_toast(f"Ошибка Portmaster: {(err or 'отменено')[:70]}")
+                    return False
+                GLib.idle_add(_ui)
+            threading.Thread(target=_worker, daemon=True).start()
+        toggle_pm.connect("clicked", _toggle_pm_clicked)
         pm_box.append(toggle_pm)
         pm_row.add_suffix(pm_box)
         top_group.add(pm_row)
@@ -1668,7 +1678,12 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
                         if fn.endswith((".pyc", ".so", ".o")):
                             continue
                         fp = Path(root) / fn
-                        if fp.stat().st_size > 15 * 1024 * 1024:
+                        try:
+                            if fp.is_symlink() and not fp.exists():
+                                continue
+                            if fp.stat().st_size > 15 * 1024 * 1024:
+                                continue
+                        except OSError:
                             continue
                         zf.write(fp, fp.relative_to(CFG))
                         count += 1
@@ -1841,13 +1856,11 @@ def build_about_startup_page(win) -> Adw.PreferencesPage:
                 r.set_subtitle(f"{u} · {'активна' if rc2 == 0 else s2}")
                 win.show_toast(f"Перезапущено: {u}")
             else:
-                threading.Thread(
-                    target=lambda: (
-                        _pkexec_sh(f"systemctl restart {u}"),
-                        GLib.idle_add(win.show_toast, f"Перезапущено: {u}"),
-                    ),
-                    daemon=True,
-                ).start()
+                def _sys_restart(unit=u):
+                    ok, err = _pkexec_sh(f"systemctl restart {shlex.quote(unit)}")
+                    msg = f"Перезапущено: {unit}" if ok else f"Ошибка перезапуска {unit}: {(err or 'отменено')[:60]}"
+                    GLib.idle_add(win.show_toast, msg)
+                threading.Thread(target=_sys_restart, daemon=True).start()
 
         rst_b.connect("clicked", _restart)
         row.add_suffix(rst_b)
@@ -2094,13 +2107,13 @@ def build_capture_page(win) -> Adw.PreferencesPage:
         )
         inst_b = Gtk.Button(label="Установить", valign=Gtk.Align.CENTER)
         inst_b.add_css_class("suggested-action")
-        inst_b.connect("clicked", lambda *_: threading.Thread(
-            target=lambda: (
-                _pkexec_sh("pacman -S --noconfirm --needed wf-recorder slurp"),
-                GLib.idle_add(win.show_toast, "wf-recorder установлен! Переоткройте вкладку."),
-            ),
-            daemon=True,
-        ).start())
+        def _install_wf(*_):
+            def _worker():
+                ok, err = _pkexec_sh("pacman -S --noconfirm --needed wf-recorder slurp")
+                msg = "wf-recorder установлен! Переоткройте вкладку." if ok else f"Ошибка установки: {(err or 'отменено')[:70]}"
+                GLib.idle_add(win.show_toast, msg)
+            threading.Thread(target=_worker, daemon=True).start()
+        inst_b.connect("clicked", _install_wf)
         inst_row.add_suffix(inst_b)
         rec_group.add(inst_row)
 
@@ -2110,7 +2123,17 @@ def build_capture_page(win) -> Adw.PreferencesPage:
     open_vdir.connect("clicked", lambda *_: sp.open_directory(vdir_row.get_text().strip() or "~/Видео/Screencasts"))
     pick_vdir = Gtk.Button(label="Выбрать…", valign=Gtk.Align.CENTER)
     pick_vdir.connect("clicked", lambda *_: _pick_folder_into("Выберите папку для видеозаписей", vdir_row, "video_dir", "Папка видеозаписей обновлена"))
-    vdir_row.connect("changed", lambda r: (cst.__setitem__("video_dir", r.get_text().strip()), _save_capture_state(cst)))
+    _vdir_timer = [0]
+    def _flush_vdir():
+        _vdir_timer[0] = 0
+        cst["video_dir"] = vdir_row.get_text().strip()
+        _save_capture_state(cst)
+        return False
+    def _on_vdir_changed(_r):
+        if _vdir_timer[0]:
+            GLib.source_remove(_vdir_timer[0])
+        _vdir_timer[0] = GLib.timeout_add(650, _flush_vdir)
+    vdir_row.connect("changed", _on_vdir_changed)
     vdir_row.add_suffix(pick_vdir)
     vdir_row.add_suffix(open_vdir)
     rec_group.add(vdir_row)

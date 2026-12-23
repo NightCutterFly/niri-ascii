@@ -20,15 +20,17 @@ if [[ -f "$SRC_DIR/gpu_handles.py" ]]; then
   install -d -m 0755 "$SHARE_DIR"
   install -m 0755 "$SRC_DIR/gpu_handles.py" "$SHARE_DIR/gpu_handles.py"
 fi
-if [[ ! -f "$TARGET" ]]; then
-  if [[ -f "$SRC_DIR/gpu-power-state.sh" ]]; then
-    install -d -m 0755 "$(dirname "$TARGET")"
-    install -m 755 "$SRC_DIR/gpu-power-state.sh" "$TARGET"
-    echo "OK: установлен $TARGET из $SRC_DIR/gpu-power-state.sh"
-  else
-    echo "Ошибка: исходный скрипт $SRC_DIR/gpu-power-state.sh не найден, установка $TARGET невозможна." >&2
-    exit 1
-  fi
+if [[ -f "$TARGET" && ! -f "${TARGET}.bak-pre-policy" ]]; then
+  cp -a "$TARGET" "${TARGET}.bak-pre-policy"
+fi
+
+if [[ -f "$SRC_DIR/gpu-power-state.sh" ]]; then
+  install -d -m 0755 "$(dirname "$TARGET")"
+  install -m 0755 "$SRC_DIR/gpu-power-state.sh" "$TARGET"
+  echo "OK: установлен/обновлён $TARGET из $SRC_DIR/gpu-power-state.sh"
+elif [[ ! -f "$TARGET" ]]; then
+  echo "Ошибка: исходный скрипт $SRC_DIR/gpu-power-state.sh не найден, установка $TARGET невозможна." >&2
+  exit 1
 fi
 
 if [[ ! -f "${TARGET}.bak-pre-policy" ]]; then

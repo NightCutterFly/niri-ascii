@@ -315,7 +315,7 @@ def run_bridge(ev_path: str, grab: bool = True, stop_flag: list[bool] | None = N
                             real_id = ff_map.pop(virt_id, None)
                             if real_id is not None:
                                 try:
-                                    fcntl.ioctl(src_fd, EVIOCRMFF, struct.pack("i", real_id))
+                                    fcntl.ioctl(src_fd, EVIOCRMFF, int(real_id))
                                 except OSError:
                                     pass
                             struct.pack_into("<i", er, 4, 0)
@@ -340,7 +340,7 @@ def run_bridge(ev_path: str, grab: bool = True, stop_flag: list[bool] | None = N
         for rid in list(ff_map.values()):
             try:
                 os.write(src_fd, EV_STRUCT.pack(0, 0, EV_FF, rid, 0))
-                fcntl.ioctl(src_fd, EVIOCRMFF, struct.pack("i", rid))
+                fcntl.ioctl(src_fd, EVIOCRMFF, int(rid))
             except OSError:
                 pass
         if ufd >= 0:

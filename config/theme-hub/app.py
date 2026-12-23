@@ -1707,7 +1707,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
     def _on_open_layout_overrides(self, _btn):
         lid = self.state.get("layout", "floating-islands")
         ov_dir = engine.ensure_layout_override_scaffold(lid)
-        sp.open_directory(ov_dir)
+        sys_pages.open_directory(ov_dir)
 
     def _on_reapply_layout_overrides(self, _btn):
         self._schedule_apply(immediate=True)
@@ -1729,7 +1729,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _on_open_layouts_dir(self, _btn):
         engine.LAYOUTS_DIR.mkdir(parents=True, exist_ok=True)
-        sp.open_directory(engine.LAYOUTS_DIR)
+        sys_pages.open_directory(engine.LAYOUTS_DIR)
 
     def _on_delete_theme(self, _btn, tid: str):
         if engine.delete_custom_theme(tid):
@@ -1772,7 +1772,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
     def _on_open_overrides(self, _btn):
         tid = self.state.get("theme", "monochrome")
         ov_dir = engine.ensure_override_scaffold(tid)
-        sp.open_directory(ov_dir)
+        sys_pages.open_directory(ov_dir)
 
     def _sync_color_button(self):
         th = self._themes.get(self.state.get("theme", "monochrome"), {})
@@ -2446,7 +2446,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
 
     def _on_open_ascii_video_dir(self, _btn):
         vdir = Path(self._ascii_state.get("video_dir", str(ascii_cfg.default_video_dir()))).expanduser()
-        sp.open_directory(vdir)
+        sys_pages.open_directory(vdir)
 
     def _on_add_ascii_video(self, _btn):
         fd = Gtk.FileDialog(title="Выберите видео, GIF или изображение для ASCII-анимации")
@@ -2510,7 +2510,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         return False
 
     def _launch_greetd_terminal(self, title: str, shell_cmd: str):
-        argv = sp.build_terminal_cmd(title, shell_cmd)
+        argv = sys_pages.build_terminal_cmd(title, shell_cmd)
         if not argv:
             self.show_toast("Не найден поддерживаемый терминал (kitty/alacritty/foot/ghostty/wezterm/konsole)")
             return

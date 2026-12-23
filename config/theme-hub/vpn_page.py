@@ -16,6 +16,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -487,8 +488,8 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
                     all_apps[0] = _list_desktop_apps()
                     app_search.set_text(Path(chosen).stem)
                     _render_vpn_apps()
-            except Exception:
-                pass
+            except Exception as exc:
+                win.show_toast(f"Ошибка добавления приложения: {exc}")
 
         dlg.open(win, None, _done)
 
@@ -599,6 +600,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
                         svc_row.set_title("Xray остановлен")
                         svc_row.set_subtitle("Служба xray.service не активна")
 
+                    toggle_btn._svc_running = bool(svc_on)
                     toggle_btn.set_label(i18n.tr("Остановить" if svc_on else "Запустить"))
                     rollback_btn.set_sensitive(bool(st.get("has_backup")))
                     ports_row.set_subtitle(f"HTTP 127.0.0.1:{hp} · SOCKS5 127.0.0.1:{sp_port}")
@@ -711,7 +713,7 @@ def build_vpn_page(win) -> Adw.PreferencesPage:
         "Служба Xray перезапущена",
     ))
     toggle_btn.connect("clicked", lambda b: _run_priv(
-        "systemctl stop xray.service" if "Остановить" in (b.get_label() or "") else "systemctl start xray.service",
+        "systemctl stop xray.service" if getattr(b, "_svc_running", False) else "systemctl start xray.service",
         "Переключаю xray.service…",
         "Состояние Xray обновлено",
     ))

@@ -27,7 +27,7 @@ import time
 
 HOME = Path.home()
 NIRI_SETTINGS = HOME / ".config" / "niri" / "settings.kdl"
-SYS_STATE = HOME / ".config" / "theme-hub" / "system.json"
+SYS_STATE = HOME / ".config" / "theme-hub" / "system-state.json"
 LOCK_FILE = HOME / ".cache" / "theme-hub" / "display-failsafe.lock"
 
 BUILTIN_PREFIXES = ("eDP-", "LVDS-", "DSI-")

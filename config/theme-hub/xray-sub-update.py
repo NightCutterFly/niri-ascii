@@ -562,7 +562,7 @@ def validate_and_apply_config(new_cfg: dict, restart: bool = True) -> None:
         subprocess.run(["systemctl", "enable", "xray.service"], capture_output=True)
         res = subprocess.run(["systemctl", "restart", "xray.service"], capture_output=True, text=True)
         if res.returncode != 0:
-            sp_port, hp_port = extract_inbound_ports(new_cfg)
+            sp_port, hp_port = get_ports_from_cfg(new_cfg)
             busy = []
             for p_check in (sp_port, hp_port):
                 try:

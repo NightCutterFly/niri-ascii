@@ -748,14 +748,16 @@ def build_power_page(win) -> Adw.PreferencesPage:
 
         def _on_bat_limit_changed(r, _pspec):
             val = int(lim_opts[r.get_selected()])
-            def _priv_write(p: Path, v: int) -> tuple[bool, str]:
-                return run_privileged_script(f"printf '%s\\n' {v} > {shlex.quote(str(p))}", timeout=15.0)
-            res = _bctl.set_charge_threshold(
-                val,
-                privileged_writer=_priv_write,
-                asusctl_runner=_bctl.default_asusctl_runner if _has_asusctl else None,
-            )
-            win.show_toast(res.message)
+            def _worker():
+                def _priv_write(p: Path, v: int) -> tuple[bool, str]:
+                    return run_privileged_script(f"printf '%s\\n' {v} > {shlex.quote(str(p))}", timeout=15.0)
+                res = _bctl.set_charge_threshold(
+                    val,
+                    privileged_writer=_priv_write,
+                    asusctl_runner=_bctl.default_asusctl_runner if _has_asusctl else None,
+                )
+                GLib.idle_add(win.show_toast, res.message)
+            threading.Thread(target=_worker, daemon=True).start()
 
         lim_row.connect("notify::selected", _on_bat_limit_changed)
         prof_group.add(lim_row)
@@ -1027,17 +1029,24 @@ def build_time_page(win) -> Adw.PreferencesPage:
 
     def _apply_manual_time():
         val = manual_row.get_text().strip()
-        ok, err = _run_timedatectl(["set-time", val])
-        win.show_toast("Время обновлено" if ok else f"Ошибка: {err[:80]}")
+        def _worker():
+            ok, err = _run_timedatectl(["set-time", val])
+            GLib.idle_add(win.show_toast, "Время обновлено" if ok else f"Ошибка: {err[:80]}")
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _on_ntp(row, _pspec):
         want = row.get_active()
-        ok, err = _run_timedatectl(["set-ntp", "true" if want else "false"])
-        if ok:
-            manual_row.set_sensitive(not want)
-            win.show_toast("NTP синхронизация " + ("включена" if want else "отключена"))
-        else:
-            win.show_toast(f"Не удалось изменить NTP: {err[:70]}")
+        def _worker():
+            ok, err = _run_timedatectl(["set-ntp", "true" if want else "false"])
+            def _ui():
+                if ok:
+                    manual_row.set_sensitive(not want)
+                    win.show_toast("NTP синхронизация " + ("включена" if want else "отключена"))
+                else:
+                    win.show_toast(f"Не удалось изменить NTP: {err[:70]}")
+                return False
+            GLib.idle_add(_ui)
+        threading.Thread(target=_worker, daemon=True).start()
 
     ntp_row.connect("notify::active", _on_ntp)
     sync_group.add(ntp_row)
@@ -1059,14 +1068,19 @@ def build_time_page(win) -> Adw.PreferencesPage:
 
     def _on_tz(row, _pspec):
         tz = popular_tz[row.get_selected()]
-        if tz == _read_timedate().get("Timezone"):
-            return
-        ok, err = _run_timedatectl(["set-timezone", tz])
-        if ok:
-            date_lbl.set_label(f"{time.strftime('%A, %d.%m.%Y')}  ·  {tz}")
-            win.show_toast(f"Часовой пояс: {tz}")
-        else:
-            win.show_toast(f"Ошибка смены пояса: {err[:70]}")
+        def _worker():
+            if tz == _read_timedate().get("Timezone"):
+                return
+            ok, err = _run_timedatectl(["set-timezone", tz])
+            def _ui():
+                if ok:
+                    date_lbl.set_label(f"{time.strftime('%A, %d.%m.%Y')}  ·  {tz}")
+                    win.show_toast(f"Часовой пояс: {tz}")
+                else:
+                    win.show_toast(f"Ошибка смены пояса: {err[:70]}")
+                return False
+            GLib.idle_add(_ui)
+        threading.Thread(target=_worker, daemon=True).start()
 
     tz_row.connect("notify::selected", _on_tz)
     sync_group.add(tz_row)
@@ -1076,9 +1090,13 @@ def build_time_page(win) -> Adw.PreferencesPage:
         subtitle="Если в dual-boot с Windows сбивается время",
     )
     rtc_row.set_active(td.get("LocalRTC", "no") == "yes")
-    rtc_row.connect("notify::active", lambda r, _: (
-        lambda ok, err: win.show_toast("RTC обновлён" if ok else f"Ошибка RTC: {err[:70]}")
-    )(*_run_timedatectl(["set-local-rtc", "1" if r.get_active() else "0", "--adjust-system-clock"])))
+    def _on_rtc(r, _pspec):
+        want_local = "1" if r.get_active() else "0"
+        def _worker():
+            ok, err = _run_timedatectl(["set-local-rtc", want_local, "--adjust-system-clock"])
+            GLib.idle_add(win.show_toast, "RTC обновлён" if ok else f"Ошибка RTC: {err[:70]}")
+        threading.Thread(target=_worker, daemon=True).start()
+    rtc_row.connect("notify::active", _on_rtc)
     sync_group.add(rtc_row)
 
     # Раскладка клавиатуры
@@ -1759,7 +1777,8 @@ def build_input_devices_page(win) -> Adw.PreferencesPage:
 
     _, bt_st, _ = run_cmd([str(EWW_SCRIPTS / "bluetooth.sh"), "status"], timeout=1.5)
     bt_row = Adw.SwitchRow(title="Bluetooth", subtitle=bt_st or "Статус Bluetooth")
-    bt_row.set_active(bt_st != "Выключен")
+    bt_low = (bt_st or "").strip().lower()
+    bt_row.set_active(bool(bt_low) and bt_low not in ("выключен", "off", "disabled", "нет", "недоступен"))
     bt_row.connect("notify::active", lambda r, _: (
         run_cmd(["bluetoothctl", "power", "on" if r.get_active() else "off"], timeout=3.0),
         win.show_toast("Bluetooth " + ("включён" if r.get_active() else "выключен")),
