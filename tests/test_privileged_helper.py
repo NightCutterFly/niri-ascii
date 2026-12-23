@@ -251,6 +251,12 @@ class HelperCliValidationTests(unittest.TestCase):
         self.assertNotEqual(self._run_helper("gpu-policy", "auto", "0", "rm-rf").returncode, 0)
 
     def test_gamepad_led_sony_only(self):
+        libexec = self.root / "usr/local/libexec/niri-ascii"
+        libexec.mkdir(parents=True, mode=0o755)
+        rule_dst = libexec / "71-sony-controller-leds.rules"
+        rule_dst.write_bytes((THEME_HUB_DIR / "71-sony-controller-leds.rules").read_bytes())
+        rule_dst.chmod(0o644)
+
         sony = self.root / "sys/class/leds/0005:054C:09CC.0001:rgb:indicator"
         sony.mkdir(parents=True)
         (sony / "multi_intensity").write_text("0 0 0\n", encoding="utf-8")
@@ -265,6 +271,7 @@ class HelperCliValidationTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((sony / "multi_intensity").read_text(encoding="utf-8"), "10 20 30\n")
         self.assertEqual((sony / "brightness").read_text(encoding="utf-8"), "255\n")
+        self.assertEqual(stat.S_IMODE((sony / "multi_intensity").lstat().st_mode), 0o660)
         self.assertTrue((self.root / "etc/udev/rules.d/71-sony-controller-leds.rules").is_file())
 
         self.assertNotEqual(self._run_helper("gamepad-led", "10", "20", "30", "multi", kbd.name).returncode, 0)

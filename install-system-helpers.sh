@@ -56,6 +56,7 @@ ITEMS=(
   "install-vpn-helper.sh:install-vpn-helper.sh"
   "xray-sub-update.py:xray-sub-update.py"
   "fix-dualshock.sh:fix-dualshock.sh"
+  "71-sony-controller-leds.rules:71-sony-controller-leds.rules"
 )
 
 for entry in "${ITEMS[@]}"; do
@@ -92,10 +93,12 @@ fi
 for entry in "${ITEMS[@]}"; do
   src_name="${entry%%:*}"
   dst_name="${entry##*:}"
+  fmode=0755
+  [[ "$dst_name" == *.rules ]] && fmode=0644
   if [[ "$USE_ROOT_OWNER" -eq 1 ]]; then
-    install -m 0755 -o root -g root "$SRC_DIR/$src_name" "$DST/$dst_name"
+    install -m "$fmode" -o root -g root "$SRC_DIR/$src_name" "$DST/$dst_name"
   else
-    install -m 0755 "$SRC_DIR/$src_name" "$DST/$dst_name"
+    install -m "$fmode" "$SRC_DIR/$src_name" "$DST/$dst_name"
   fi
 done
 

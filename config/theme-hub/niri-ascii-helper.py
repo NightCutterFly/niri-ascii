@@ -321,19 +321,33 @@ def _validate_sony_led_dir(led_name: str) -> Path | None:
     return real_p
 
 
+def _set_led_permissions(path: Path) -> None:
+    """Выдаёт права 0660 группе input вместо world-writable 0666."""
+    if _IS_ROOT:
+        import grp
+        try:
+            gid = grp.getgrnam("input").gr_gid
+            os.chown(path, 0, gid)
+        except (KeyError, OSError):
+            pass
+    os.chmod(path, 0o660)
+
+
 def cmd_gamepad_led(args: argparse.Namespace) -> int:
     r, g, b = args.r, args.g, args.b
     for val in (r, g, b):
         if not (0 <= val <= 255):
             return _die(f"значение RGB вне 0..255: {val}")
 
+    udev_src = LIBEXEC_DIR / "71-sony-controller-leds.rules"
+    if not _is_trusted_root_file(udev_src):
+        return _die(
+            f"доверенный файл правила {udev_src} не найден (запустите sudo ./install-system-helpers.sh)",
+            1,
+        )
     udev_path = _syspath("/etc/udev/rules.d/71-sony-controller-leds.rules")
-    udev_body = (
-        "# Разрешаем запись в RGB-подсветку (Lightbar) контроллеров Sony DualShock 4 и DualSense\n"
-        'ACTION=="add|change", SUBSYSTEM=="leds", DEVPATH=="*054C:05C4*|*054C:09CC*|*054C:0CE6*|*054C:0DF2*", '
-        "RUN+=\"/bin/sh -c 'chmod 666 /sys$devpath/brightness 2>/dev/null || true; chmod 666 /sys$devpath/multi_intensity 2>/dev/null || true'\"\n"
-    )
     try:
+        udev_body = udev_src.read_text(encoding="utf-8")
         _atomic_write_root(udev_path, udev_body, mode=0o644)
     except OSError as exc:
         return _die(f"не удалось записать udev-правило: {exc}", 1)
@@ -351,8 +365,8 @@ def cmd_gamepad_led(args: argparse.Namespace) -> int:
         if not (mi.is_file() and br.is_file()):
             return _die("отсутствуют multi_intensity/brightness", 1)
         try:
-            os.chmod(mi, 0o666)
-            os.chmod(br, 0o666)
+            _set_led_permissions(mi)
+            _set_led_permissions(br)
             _write_sysfs_file(mi, f"{r} {g} {b}\n")
             _write_sysfs_file(br, "0\n" if (r + g + b == 0) else "255\n")
         except OSError as exc:
@@ -370,7 +384,7 @@ def cmd_gamepad_led(args: argparse.Namespace) -> int:
             dirs.append(d)
         try:
             for d in dirs:
-                os.chmod(d / "brightness", 0o666)
+                _set_led_permissions(d / "brightness")
             if len(dirs) == 4:
                 try:
                     _write_sysfs_file(dirs[3] / "brightness", "1\n")

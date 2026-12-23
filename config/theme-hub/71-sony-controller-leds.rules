@@ -1,0 +1,3 @@
+# Разрешаем запись в RGB-подсветку (Lightbar) контроллеров Sony DualShock 4 и DualSense
+# без world-writable 666: доступ для активного локального пользователя (uaccess) и группы input (0660).
+ACTION=="add|change", SUBSYSTEM=="leds", DEVPATH=="*054C:05C4*|*054C:09CC*|*054C:0CE6*|*054C:0DF2*", TAG+="uaccess", RUN+="/bin/sh -c 'for f in brightness multi_intensity; do p=\"/sys$devpath/$f\"; [ -e \"$p\" ] && chgrp input \"$p\" && chmod 0660 \"$p\"; done'"

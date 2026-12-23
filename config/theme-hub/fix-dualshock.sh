@@ -56,14 +56,16 @@ PY
   echo "OK: $MAIN_CONF -> FastConnectable=true, ReconnectAttempts=7"
 fi
 
-# 3. Udev-правило на права RGB-подсветки DualShock 4 / DualSense (без root)
+# 3. Udev-правило на права RGB-подсветки DualShock 4 / DualSense (uaccess + группа input 0660, без 666)
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UDEV_RULE_SRC="$SRC_DIR/71-sony-controller-leds.rules"
 UDEV_RULE="/etc/udev/rules.d/71-sony-controller-leds.rules"
-cat > "$UDEV_RULE" <<'EOF'
-# Разрешаем запись в RGB-подсветку (Lightbar) контроллеров Sony DualShock 4 и DualSense
-ACTION=="add|change", SUBSYSTEM=="leds", DEVPATH=="*054C:05C4*|*054C:09CC*|*054C:0CE6*|*054C:0DF2*", RUN+="/bin/sh -c 'chmod 666 /sys$devpath/brightness 2>/dev/null || true; chmod 666 /sys$devpath/multi_intensity 2>/dev/null || true'"
-EOF
-chmod 644 "$UDEV_RULE"
-echo "OK: создано правило $UDEV_RULE"
+if [[ ! -f "$UDEV_RULE_SRC" ]]; then
+  echo "Ошибка: не найден файл правила $UDEV_RULE_SRC" >&2
+  exit 1
+fi
+install -m 0644 -o root -g root "$UDEV_RULE_SRC" "$UDEV_RULE"
+echo "OK: установлено правило $UDEV_RULE"
 
 # Применяем udev и сразу выдаём права на уже подключённые LED контроллера
 udevadm control --reload-rules 2>/dev/null || true
@@ -71,8 +73,14 @@ udevadm trigger --subsystem-match=leds 2>/dev/null || true
 for d in /sys/class/leds/*; do
   real="$(readlink -f "$d" 2>/dev/null || true)"
   if [[ "$real" == *054C:05C4* || "$real" == *054C:09CC* || "$real" == *054C:0CE6* || "$real" == *054C:0DF2* ]]; then
-    chmod 666 "$d/brightness" 2>/dev/null || true
-    chmod 666 "$d/multi_intensity" 2>/dev/null || true
+    for attr in brightness multi_intensity; do
+      if [[ -e "$d/$attr" ]]; then
+        if getent group input >/dev/null 2>&1; then
+          chgrp input "$d/$attr" 2>/dev/null || true
+        fi
+        chmod 0660 "$d/$attr" 2>/dev/null || true
+      fi
+    done
   fi
 done
 
