@@ -33,11 +33,10 @@ class AsciiLockPamTests(unittest.TestCase):
         self.assertNotIn('"system-auth", "login", "hyprlock", "su"', src)
         self.assertIn('!pam_service_exists("ascii-lock")', src)
 
-    def test_py_implementation_uses_only_ascii_lock_and_acct_mgmt(self):
-        src = LOCK_PY.read_text(encoding="utf-8")
-        self.assertIn('service = b"ascii-lock"', src)
-        self.assertIn("pam_acct_mgmt", src)
-        self.assertNotIn('for service in (b"system-auth", b"login", b"hyprlock")', src)
+    def test_legacy_lock_py_removed_and_not_referenced(self):
+        self.assertFalse(LOCK_PY.exists(), "Legacy Python lockscreen config/ascii-lock/lock.py must be removed")
+        app_src = (REPO_ROOT / "config" / "theme-hub" / "app.py").read_text(encoding="utf-8")
+        self.assertNotIn("lock.py", app_src)
 
     def test_lock_sh_falls_back_to_hyprlock_when_pam_missing(self):
         with tempfile.TemporaryDirectory() as td:

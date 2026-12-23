@@ -2395,7 +2395,10 @@ class ThemeHubWindow(Adw.ApplicationWindow):
     def _spawn_ascii_demo_now(self, anim_id: str | None) -> bool:
         subprocess.run(["pkill", "-f", "ascii-lock.*--demo"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         native = ASCII_LOCK_DIR / "ascii-lock"
-        base = [str(native), "--demo"] if native.is_file() else ["python3", str(ASCII_LOCK_DIR / "lock.py"), "--demo"]
+        if not (native.is_file() and os.access(native, os.X_OK)):
+            self.show_toast("Бинарник ascii-lock не собран — запустите ~/.config/ascii-lock/build.sh")
+            return False
+        base = [str(native), "--demo"]
         if anim_id:
             base.extend(["--anim", anim_id])
         cmd = ["timeout", "-k", "2", "10", *base] if shutil.which("timeout") else base

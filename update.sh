@@ -205,6 +205,7 @@ for f in "$REPO_DIR/config/ascii-lock/"*; do
   [[ "$bn" == "config.json" && -f "$HOME/.config/ascii-lock/config.json" ]] && continue
   cp -a "$f" "$HOME/.config/ascii-lock/$bn"
 done
+rm -f "$HOME/.config/ascii-lock/lock.py"
 
 # 7. Local bin, desktop entries & Telegram Wayland WebKit shim
 for b in gpu-run xbox360-run vpn-run niri-debug-report; do
