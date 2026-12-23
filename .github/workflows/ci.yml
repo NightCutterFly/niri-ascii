@@ -33,6 +33,7 @@ jobs:
           python3 tests/test_xray_https.py
           python3 tests/test_firewall_nftables.py
           python3 tests/test_gamepad_led_udev.py
+          python3 tests/test_tmp_hygiene.py
           python3 tests/test_gpu_handles.py
           python3 tests/test_gpu_power_lifecycle.py
           python3 tests/test_gpu_detect_and_daemon.py
@@ -91,6 +92,7 @@ jobs:
             config/ascii-lock/build.sh \
             config/ascii-lock/install-login.sh \
             config/niri/swaync-ctl.sh \
+            config/niri/screenshot-edit.sh \
             config/theme-hub/gpu-policy-helper.sh \
             config/theme-hub/install-gpu-policy.sh \
             config/theme-hub/install-vpn-helper.sh \

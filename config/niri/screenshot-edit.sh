@@ -9,9 +9,12 @@ if ! command -v satty >/dev/null 2>&1; then
 fi
 
 mkdir -p "$HOME/Pictures/Screenshots"
-TMP_IMG="/tmp/niri-satty-$$.png"
-rm -f "$TMP_IMG"
-trap 'rm -f "$TMP_IMG"' EXIT
+RUN_DIR="${XDG_RUNTIME_DIR:-$HOME/.cache}"
+mkdir -p "$RUN_DIR"
+umask 077
+TMP_IMG="$(mktemp "${RUN_DIR}/niri-satty-XXXXXX.png")"
+chmod 0600 "$TMP_IMG"
+trap 'rm -f "$TMP_IMG"' EXIT INT TERM
 
 # Сразу снимаем текущий экран без промежуточного UI Niri
 niri msg action screenshot-screen --write-to-disk true --path "$TMP_IMG" >/dev/null 2>&1 || exit 1
