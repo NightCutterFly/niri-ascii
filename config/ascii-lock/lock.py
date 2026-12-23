@@ -137,6 +137,8 @@ def pam_verify_password(username: str, password: str) -> bool:
     libpam.pam_start.restype = ctypes.c_int
     libpam.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]
     libpam.pam_authenticate.restype = ctypes.c_int
+    libpam.pam_acct_mgmt.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    libpam.pam_acct_mgmt.restype = ctypes.c_int
     libpam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
     libpam.pam_end.restype = ctypes.c_int
 
@@ -165,16 +167,19 @@ def pam_verify_password(username: str, password: str) -> bool:
     conv = PamConv(_conv, None)
     user_b = username.encode("utf-8")
 
-    for service in (b"system-auth", b"login", b"hyprlock"):
-        sname = service.decode("ascii")
-        if not (os.path.isfile(f"/etc/pam.d/{sname}") or os.path.isfile(f"/usr/lib/pam.d/{sname}")):
-            continue
-        handle = ctypes.c_void_p()
-        rc = libpam.pam_start(service, user_b, ctypes.byref(conv), ctypes.byref(handle))
-        if rc == 0 and handle.value:
-            auth_rc = libpam.pam_authenticate(handle, 0)
-            libpam.pam_end(handle, auth_rc)
-            return auth_rc == 0
+    # Используем строго собственный PAM-сервис ascii-lock без перебора других сервисов.
+    # Вызываем pam_acct_mgmt() после pam_authenticate() для проверки статуса учётной записи.
+    service = b"ascii-lock"
+    if not (os.path.isfile("/etc/pam.d/ascii-lock") or os.path.isfile("/usr/lib/pam.d/ascii-lock")):
+        return False
+    handle = ctypes.c_void_p()
+    rc = libpam.pam_start(service, user_b, ctypes.byref(conv), ctypes.byref(handle))
+    if rc == 0 and handle.value:
+        auth_rc = libpam.pam_authenticate(handle, 0)
+        if auth_rc == 0:
+            auth_rc = libpam.pam_acct_mgmt(handle, 0)
+        libpam.pam_end(handle, auth_rc)
+        return auth_rc == 0
     return False
 
 

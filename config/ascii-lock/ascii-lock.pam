@@ -1,0 +1,3 @@
+# PAM configuration for Niri ASCII Lock
+auth        include     system-auth
+account     include     system-auth

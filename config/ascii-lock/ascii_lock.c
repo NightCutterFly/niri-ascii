@@ -508,35 +508,57 @@ static int pam_conv_fn(int n, const struct pam_msg_t **msg, struct pam_resp_t **
     return 0;
 }
 
+static int pam_service_exists(const char *svc) {
+    /* Тестовое переопределение пути разрешено только когда процесс запущен не от root */
+    if (geteuid() != 0) {
+        const char *test_dir = getenv("ASCII_LOCK_PAM_DIR");
+        if (test_dir && test_dir[0]) {
+            char pt[512];
+            snprintf(pt, sizeof pt, "%s/%s", test_dir, svc);
+            return access(pt, R_OK) == 0;
+        }
+    }
+    char p1[128], p2[128];
+    snprintf(p1, sizeof p1, "/etc/pam.d/%s", svc);
+    snprintf(p2, sizeof p2, "/usr/lib/pam.d/%s", svc);
+    return access(p1, R_OK) == 0 || access(p2, R_OK) == 0;
+}
+
 static int pam_verify(const char *user, const char *pw) {
+    /* Используем строго собственный сервис /etc/pam.d/ascii-lock — без перебора
+       system-auth/login/hyprlock/su, чтобы политики (например faillock/MAXTRIES)
+       нельзя было обойти через другой сервис.
+       Вызываем pam_acct_mgmt() после pam_authenticate(), чтобы заблокированные
+       или истёкшие учётные записи не могли разблокировать сессию.
+       (Вход через greetd авторизуется самим greetd и сюда не попадает.) */
+    static const char *const svc = "ascii-lock";
+    A.auth_err[0] = 0;
+    if (!pam_service_exists(svc)) {
+        snprintf(A.auth_err, sizeof A.auth_err, "PAM(%s): отсутствует /etc/pam.d/%s", svc, svc);
+        return 0;
+    }
     void *lib = dlopen("libpam.so.0", RTLD_NOW);
     if (!lib) return 0;
     int (*p_start)(const char *, const char *, const struct pam_conv_t *, void **) = dlsym(lib, "pam_start");
     int (*p_auth)(void *, int) = dlsym(lib, "pam_authenticate");
+    int (*p_acct)(void *, int) = dlsym(lib, "pam_acct_mgmt");
     int (*p_end)(void *, int) = dlsym(lib, "pam_end");
     const char *(*p_strerr)(void *, int) = dlsym(lib, "pam_strerror");
-    if (!p_start || !p_auth || !p_end) { dlclose(lib); return 0; }
+    if (!p_start || !p_auth || !p_acct || !p_end) { dlclose(lib); return 0; }
     struct pam_conv_t conv = { pam_conv_fn, (void *)pw };
-    const char *svcs[] = { "system-auth", "login", "hyprlock", "su" };
     int ok = 0;
-    A.auth_err[0] = 0;
-    for (int i = 0; i < 4; i++) {
-        char p1[128], p2[128];
-        snprintf(p1, sizeof p1, "/etc/pam.d/%s", svcs[i]);
-        snprintf(p2, sizeof p2, "/usr/lib/pam.d/%s", svcs[i]);
-        if (access(p1, R_OK) != 0 && access(p2, R_OK) != 0) continue;
-        void *h = NULL;
-        if (p_start(svcs[i], user, &conv, &h) == 0 && h) {
-            int rc = p_auth(h, 0);
-            const char *es = (rc != 0 && p_strerr) ? p_strerr(h, rc) : "";
-            if (rc != 0 && es && es[0]) {
-                snprintf(A.auth_err, sizeof A.auth_err, "PAM(%s): %s (%d)", svcs[i], es, rc);
-            }
-            p_end(h, rc);
-            if (rc == 0) { ok = 1; break; }
-            /* PAM_AUTH_ERR (7) = неверный пароль; при системной ошибке пробуем следующую службу */
-            if (rc == 7) break;
+    void *h = NULL;
+    if (p_start(svc, user, &conv, &h) == 0 && h) {
+        int rc = p_auth(h, 0);
+        if (rc == 0) {
+            rc = p_acct(h, 0);
         }
+        const char *es = (rc != 0 && p_strerr) ? p_strerr(h, rc) : "";
+        if (rc != 0 && es && es[0]) {
+            snprintf(A.auth_err, sizeof A.auth_err, "PAM(%s): %s (%d)", svc, es, rc);
+        }
+        p_end(h, rc);
+        if (rc == 0) ok = 1;
     }
     dlclose(lib);
     return ok;
@@ -1834,6 +1856,13 @@ static void sigusr1_handler(int sig) {
 static void promote_screensaver_to_lock(void) {
     if (A.mode != M_SCREENSAVER || A.phase != PH_LIVE || A.promoting_lock) return;
     if (!A.lock_mgr) return;
+    if (!pam_service_exists("ascii-lock")) {
+        /* Без /etc/pam.d/ascii-lock не захватываем lock, выходим с кодом 4 -> lock.sh включит hyprlock */
+        fprintf(stderr, "ascii-lock: отсутствует /etc/pam.d/ascii-lock — отказ от блокировки (fallback на hyprlock)\n");
+        A.exit_code = 4;
+        A.running = 0;
+        return;
+    }
     A.promoting_lock = 1;
     /* Захватываем ascii-lock.flock, чтобы повторный lock.sh видел активную блокировку и не запускал hyprlock */
     if (A.lock_flock_fd < 0) {
@@ -2047,6 +2076,10 @@ int main(int argc, char **argv) {
     A.first_frame = 1;
 
     if (A.mode == M_LOCK) {
+        if (!pam_service_exists("ascii-lock")) {
+            fprintf(stderr, "ascii-lock: отсутствует /etc/pam.d/ascii-lock — запустите sudo ./install-system-helpers.sh\n");
+            return 4;
+        }
         if (!A.lock_mgr) { fprintf(stderr, "ascii-lock: нет ext-session-lock-v1\n"); return 2; }
         signal(SIGSEGV, crash_handler);
         signal(SIGBUS, crash_handler);

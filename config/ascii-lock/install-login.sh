@@ -330,6 +330,9 @@ if [[ ! -s "$SRC_DIR/ascii-lock" || ! -x "$SRC_DIR/ascii-lock" ]]; then
 fi
 CHANGES_STARTED=1
 install -m 0755 "$SRC_DIR/ascii-lock" "$BIN_DIR/ascii-lock"
+if [[ -f "$SRC_DIR/ascii-lock.pam" && "${ASCII_LOGIN_TEST_MODE:-0}" != "1" ]]; then
+  install -D -m 0644 -o root -g root "$SRC_DIR/ascii-lock.pam" /etc/pam.d/ascii-lock
+fi
 
 echo "==> 3/5 Синхронизация кэша анимаций и темы в $CACHE_DIR..."
 if [[ "${ASCII_LOGIN_TEST_MODE:-0}" != "1" ]]; then
