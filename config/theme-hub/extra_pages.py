@@ -1367,18 +1367,20 @@ def _load_fw_state() -> dict:
         except Exception:
             pass
     else:
-        rc, out, _ = sp.run_cmd(["systemctl", "is-active", "nftables"], timeout=1.5)
-        d["enabled"] = (rc == 0 and out == "active")
+        rc, _, _ = sp.run_cmd(["nft", "list", "table", "inet", "niri_ascii_fw"], timeout=1.5)
+        d["enabled"] = (rc == 0) or Path("/etc/nftables.d/niri-ascii-fw.nft").is_file()
     return d
 
 
 def _build_nftables_conf(fw: dict) -> str:
     rules = [
         "#!/usr/bin/nft -f",
-        "# Сгенерировано Центром настроек (Theme Hub)",
-        "flush ruleset",
+        "# Сгенерировано Центром настроек (Theme Hub) — изолированная таблица",
+        "# Не использует flush ruleset и не трогает правила Docker, libvirt и VPN.",
+        "table inet niri_ascii_fw",
+        "delete table inet niri_ascii_fw",
         "",
-        "table inet filter {",
+        "table inet niri_ascii_fw {",
         "  chain input {",
         "    type filter hook input priority filter; policy drop;",
         "    ct state invalid drop",
@@ -1386,6 +1388,7 @@ def _build_nftables_conf(fw: dict) -> str:
         "    iifname \"lo\" accept",
         "    ip protocol icmp accept",
         "    ip6 nexthdr ipv6-icmp accept",
+        "    udp dport 546 accept",
         "    udp dport mdns accept",
     ]
     enabled_set = set(fw.get("presets") or [])
@@ -1397,16 +1400,18 @@ def _build_nftables_conf(fw: dict) -> str:
     for tok in re.split(r"[,\s]+", str(fw.get("custom_ports", "")).strip()):
         if not tok:
             continue
-        m = re.match(r"^(\d+(?:-\d+)?)/(tcp|udp)$", tok.lower())
-        if m:
-            rules.append(f"    {m.group(2)} dport {m.group(1)} accept")
-        elif re.match(r"^\d+$", tok):
-            rules.append(f"    tcp dport {tok} accept")
+        m = re.match(r"^(\d{1,5})(?:-(\d{1,5}))?(?:/(tcp|udp))?$", tok.lower())
+        if not m:
+            continue
+        p1 = int(m.group(1))
+        p2 = int(m.group(2)) if m.group(2) else p1
+        if not (1 <= p1 <= 65535 and 1 <= p2 <= 65535 and p1 <= p2):
+            continue
+        proto = m.group(3) or "tcp"
+        spec = f"{p1}-{p2}" if m.group(2) else str(p1)
+        rules.append(f"    {proto} dport {spec} accept")
 
     rules.extend([
-        "  }",
-        "  chain forward {",
-        "    type filter hook forward priority filter; policy drop;",
         "  }",
         "  chain output {",
         "    type filter hook output priority filter; policy accept;",

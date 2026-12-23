@@ -31,6 +31,7 @@ jobs:
           python3 tests/test_ascii_lock_pam.py
           python3 tests/test_xray_permissions.py
           python3 tests/test_xray_https.py
+          python3 tests/test_firewall_nftables.py
           python3 tests/test_gpu_handles.py
           python3 tests/test_gpu_power_lifecycle.py
           python3 tests/test_gpu_detect_and_daemon.py

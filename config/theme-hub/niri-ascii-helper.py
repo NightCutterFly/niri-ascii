@@ -440,6 +440,10 @@ def cmd_service(args: argparse.Namespace) -> int:
     return _run(["systemctl", args.action, args.unit], timeout=45.0)
 
 
+FW_TABLE = "niri_ascii_fw"
+FW_INCLUDE_LINE = 'include "/etc/nftables.d/niri-ascii-fw.nft"'
+
+
 def _build_validated_nftables(presets: list[str], custom_ports: str) -> tuple[str | None, str | None]:
     for p in presets:
         if p not in ALLOWED_FW_PRESETS:
@@ -462,10 +466,12 @@ def _build_validated_nftables(presets: list[str], custom_ports: str) -> tuple[st
 
     rules = [
         "#!/usr/bin/nft -f",
-        "# Сгенерировано Центром настроек (Theme Hub)",
-        "flush ruleset",
+        "# Сгенерировано Центром настроек (Theme Hub) — изолированная таблица",
+        "# Не использует flush ruleset и не трогает правила Docker, libvirt и VPN.",
+        f"table inet {FW_TABLE}",
+        f"delete table inet {FW_TABLE}",
         "",
-        "table inet filter {",
+        f"table inet {FW_TABLE} {{",
         "  chain input {",
         "    type filter hook input priority filter; policy drop;",
         "    ct state invalid drop",
@@ -473,6 +479,7 @@ def _build_validated_nftables(presets: list[str], custom_ports: str) -> tuple[st
         '    iifname "lo" accept',
         "    ip protocol icmp accept",
         "    ip6 nexthdr ipv6-icmp accept",
+        "    udp dport 546 accept",
         "    udp dport mdns accept",
     ]
     seen_presets: set[str] = set()
@@ -485,9 +492,6 @@ def _build_validated_nftables(presets: list[str], custom_ports: str) -> tuple[st
     rules.extend(port_rules)
     rules.extend([
         "  }",
-        "  chain forward {",
-        "    type filter hook forward priority filter; policy drop;",
-        "  }",
         "  chain output {",
         "    type filter hook output priority filter; policy accept;",
         "  }",
@@ -497,30 +501,59 @@ def _build_validated_nftables(presets: list[str], custom_ports: str) -> tuple[st
     return "\n".join(rules), None
 
 
+def _ensure_nftables_include(nft_conf: Path, enabled: bool) -> None:
+    """Добавляет или удаляет только нашу include-строку, сохраняя чужие правила в /etc/nftables.conf."""
+    existing = ""
+    if nft_conf.is_file():
+        existing = nft_conf.read_text(encoding="utf-8", errors="ignore")
+    lines = [ln for ln in existing.splitlines() if ln.strip() != FW_INCLUDE_LINE]
+    if enabled:
+        lines.append(FW_INCLUDE_LINE)
+    if not lines and not nft_conf.exists():
+        return
+    new_text = "\n".join(lines).rstrip() + ("\n" if lines else "")
+    if new_text != existing:
+        _atomic_write_root(nft_conf, new_text, mode=0o644)
+
+
 def cmd_firewall_apply(args: argparse.Namespace) -> int:
     conf_txt, err = _build_validated_nftables(args.preset or [], args.custom_ports or "")
     if err or conf_txt is None:
         return _die(err or "ошибка генерации правил брандмауэра")
+    fw_file = _syspath("/etc/nftables.d/niri-ascii-fw.nft")
     nft_conf = _syspath("/etc/nftables.conf")
     try:
-        _atomic_write_root(nft_conf, conf_txt, mode=0o644)
+        _atomic_write_root(fw_file, conf_txt, mode=0o644)
+        _ensure_nftables_include(nft_conf, enabled=True)
     except OSError as exc:
-        return _die(f"не удалось записать {nft_conf}: {exc}", 1)
+        return _die(f"не удалось записать правила брандмауэра: {exc}", 1)
     if _TEST_MODE:
         return 0
-    rc = _run(["systemctl", "enable", "--now", "nftables"], timeout=30.0)
+    rc = _run(["nft", "-c", "-f", str(fw_file)], timeout=15.0)
     if rc != 0:
         return rc
-    return _run(["systemctl", "reload-or-restart", "nftables"], timeout=30.0)
+    rc = _run(["nft", "-f", str(fw_file)], timeout=15.0)
+    if rc != 0:
+        return rc
+    return _run(["systemctl", "enable", "nftables"], timeout=30.0)
 
 
 def cmd_firewall_disable(_args: argparse.Namespace) -> int:
+    fw_file = _syspath("/etc/nftables.d/niri-ascii-fw.nft")
+    nft_conf = _syspath("/etc/nftables.conf")
+    try:
+        if fw_file.exists():
+            fw_file.unlink()
+        _ensure_nftables_include(nft_conf, enabled=False)
+    except OSError as exc:
+        return _die(f"не удалось удалить правила брандмауэра: {exc}", 1)
     if _TEST_MODE:
         return 0
-    rc = _run(["systemctl", "disable", "--now", "nftables"], timeout=30.0)
-    if rc != 0:
-        return rc
-    return _run(["nft", "flush", "ruleset"], timeout=15.0)
+    # Удаляем строго свою таблицу, никогда не вызывая flush ruleset
+    chk = subprocess.run(["nft", "list", "table", "inet", FW_TABLE], capture_output=True)
+    if chk.returncode == 0:
+        return _run(["nft", "delete", "table", "inet", FW_TABLE], timeout=15.0)
+    return 0
 
 
 def cmd_vpn_install_helper(_args: argparse.Namespace) -> int:

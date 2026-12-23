@@ -225,7 +225,10 @@ class HelperCliValidationTests(unittest.TestCase):
     def test_firewall_apply_valid_and_invalid(self):
         r = self._run_helper("firewall-apply", "--preset", "ssh", "--custom-ports", "8080/tcp, 9000-9010/udp")
         self.assertEqual(r.returncode, 0, r.stderr)
-        conf = (self.root / "etc/nftables.conf").read_text(encoding="utf-8")
+        conf = (self.root / "etc/nftables.d/niri-ascii-fw.nft").read_text(encoding="utf-8")
+        conf_body = "\n".join(ln for ln in conf.splitlines() if not ln.lstrip().startswith("#"))
+        self.assertIn("table inet niri_ascii_fw", conf_body)
+        self.assertNotIn("flush ruleset", conf_body)
         self.assertIn("tcp dport 22 accept", conf)
         self.assertIn("tcp dport 8080 accept", conf)
         self.assertIn("udp dport 9000-9010 accept", conf)
