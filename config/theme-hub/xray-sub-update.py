@@ -20,6 +20,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import copy
+import grp
 import ipaddress
 import json
 import os
@@ -537,6 +538,35 @@ def tcp_ping(node: dict, timeout: float = 2.5) -> float:
         return float("inf")
 
 
+def _chmod_xray_secret(path: Path, xray_readable: bool = True) -> None:
+    """Выставляет безопасные права на секреты Xray: 0640 root:xray для конфига/бэкапа или 0600."""
+    if not path.exists():
+        return
+    if xray_readable and os.geteuid() == 0:
+        try:
+            xray_gid = grp.getgrnam("xray").gr_gid
+            os.chown(path, 0, xray_gid)
+            os.chmod(path, 0o640)
+            return
+        except (KeyError, OSError):
+            pass
+    os.chmod(path, 0o600)
+
+
+def _sanitize_outbound_meta(cur_out: dict | None) -> dict | None:
+    if not cur_out:
+        return None
+    out = dict(cur_out)
+    uid = out.pop("id", None)
+    if uid:
+        out["uuid_short"] = f"{uid[:8]}…{uid[-4:]}" if len(uid) > 12 else uid
+    out.pop("pbk", None)
+    out.pop("sid", None)
+    out.pop("password", None)
+    out.pop("privateKey", None)
+    return out
+
+
 def validate_and_apply_config(new_cfg: dict, restart: bool = True) -> None:
     new_json = json.dumps(new_cfg, indent=2, ensure_ascii=False) + "\n"
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -544,14 +574,15 @@ def validate_and_apply_config(new_cfg: dict, restart: bool = True) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(new_json)
-        os.chmod(tmp_path, 0o644)
+        os.chmod(tmp_path, 0o600)
         res = subprocess.run([XRAY_BIN, "run", "-test", "-config", tmp_path], capture_output=True, text=True)
         if res.returncode != 0:
             raise RuntimeError(f"xray -test отклонил конфиг:\n{res.stdout}\n{res.stderr}".strip())
         if CONFIG_PATH.exists():
             shutil.copy2(CONFIG_PATH, BACKUP_PATH)
+            _chmod_xray_secret(BACKUP_PATH, xray_readable=True)
+        _chmod_xray_secret(Path(tmp_path), xray_readable=True)
         os.replace(tmp_path, CONFIG_PATH)
-        os.chmod(CONFIG_PATH, 0o644)
     finally:
         if os.path.exists(tmp_path):
             try:
@@ -583,6 +614,7 @@ def write_status_file(
     env: dict[str, str],
     healthy: bool | None = None,
     latency_ms: float | None = None,
+    cfg: dict | None = None,
 ) -> None:
     sub_host = ""
     has_sub = False
@@ -594,6 +626,13 @@ def write_status_file(
                 sub_host = urlparse(u).hostname or ""
         except OSError:
             pass
+    if cfg is None and CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            cfg = None
+    socks_p, http_p = get_ports_from_cfg(cfg)
+    cur_out = _sanitize_outbound_meta(extract_current_outbound(cfg))
     data = {
         "last_sync_ts": int(time.time()),
         "last_result": last_result,
@@ -606,6 +645,10 @@ def write_status_file(
         "sub_host": sub_host,
         "healthy": healthy,
         "latency_ms": round(latency_ms, 1) if latency_ms and latency_ms < float("inf") else None,
+        "http_port": http_p,
+        "socks_port": socks_p,
+        "has_backup": BACKUP_PATH.is_file(),
+        "current_outbound": cur_out,
     }
     try:
         atomic_write(STATUS_PATH, json.dumps(data, ensure_ascii=False, indent=2) + "\n", mode=0o644)
@@ -986,42 +1029,41 @@ def cmd_rollback() -> int:
         print(f"Бэкап не прошёл проверку xray -test:\n{res.stderr}", file=sys.stderr)
         return 1
     shutil.copy2(BACKUP_PATH, CONFIG_PATH)
-    os.chmod(CONFIG_PATH, 0o644)
+    _chmod_xray_secret(CONFIG_PATH, xray_readable=True)
     subprocess.run(["systemctl", "restart", "xray.service"], check=True)
     _, hp = get_ports_from_cfg(cfg)
     healthy, ms = probe_live_proxy(hp)
-    write_status_file("Выполнен откат к config.json.bak", load_env(), healthy, ms)
+    write_status_file("Выполнен откат к config.json.bak", load_env(), healthy, ms, cfg=cfg)
     print("OK: откат к резервной копии выполнен")
     return 0
 
 
 def cmd_check() -> int:
     """Читает статус и тестирует прокси без root-прав (вызывается из Theme Hub)."""
-    cfg = None
-    if CONFIG_PATH.is_file():
-        try:
-            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            cfg = None
-    socks_p, http_p = get_ports_from_cfg(cfg)
-    cur_out = extract_current_outbound(cfg)
-    if cur_out and cur_out.get("id"):
-        uid = cur_out["id"]
-        cur_out["uuid_short"] = f"{uid[:8]}…{uid[-4:]}" if len(uid) > 12 else uid
-        cur_out.pop("id", None)
-        cur_out.pop("pbk", None)
-        cur_out.pop("sid", None)
-
-    svc_active = subprocess.run(["systemctl", "is-active", "--quiet", "xray.service"]).returncode == 0
-    tmr_active = subprocess.run(["systemctl", "is-active", "--quiet", "xray-sub-update.timer"]).returncode == 0
-    healthy, latency_ms = probe_live_proxy(http_p, timeout=4.0) if svc_active else (False, float("inf"))
-
     status_meta: dict = {}
     if STATUS_PATH.is_file():
         try:
             status_meta = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
         except Exception:
             status_meta = {}
+
+    cfg = None
+    if CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            cfg = None
+    if cfg is not None:
+        socks_p, http_p = get_ports_from_cfg(cfg)
+        cur_out = _sanitize_outbound_meta(extract_current_outbound(cfg))
+    else:
+        socks_p = int(status_meta.get("socks_port") or DEFAULT_SOCKS_PORT)
+        http_p = int(status_meta.get("http_port") or DEFAULT_HTTP_PORT)
+        cur_out = _sanitize_outbound_meta(status_meta.get("current_outbound"))
+
+    svc_active = subprocess.run(["systemctl", "is-active", "--quiet", "xray.service"]).returncode == 0
+    tmr_active = subprocess.run(["systemctl", "is-active", "--quiet", "xray-sub-update.timer"]).returncode == 0
+    healthy, latency_ms = probe_live_proxy(http_p, timeout=4.0) if svc_active else (False, float("inf"))
 
     cached_nodes: list = []
     if NODES_CACHE_PATH.is_file():

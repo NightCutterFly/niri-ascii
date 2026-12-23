@@ -63,6 +63,26 @@ for f in /etc/xray/config.json /etc/xray/subscription.env /etc/xray/subscription
   if [[ -f "$f" && ! -f "${f}.bak-pre-helper" ]]; then
     cp -a "$f" "${f}.bak-pre-helper"
   fi
+  if [[ -f "${f}.bak-pre-helper" ]]; then
+    chmod 600 "${f}.bak-pre-helper"
+  fi
+done
+
+# Ограничиваем права на секреты Xray: config.json(.bak) доступны только root и группе xray (0640),
+# subscription.env/url и .bak-pre-helper — только root (0600).
+for f in /etc/xray/config.json /etc/xray/config.json.bak; do
+  if [[ -f "$f" ]]; then
+    if getent group xray >/dev/null 2>&1; then
+      chown root:xray "$f"
+      chmod 640 "$f"
+    else
+      chown root:root "$f"
+      chmod 600 "$f"
+    fi
+  fi
+done
+for f in /etc/xray/subscription.env /etc/xray/subscription.url; do
+  [[ -f "$f" ]] && chmod 600 "$f"
 done
 
 install -m 755 "$SRC" "$TARGET"
