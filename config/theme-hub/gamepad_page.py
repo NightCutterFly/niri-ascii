@@ -535,7 +535,7 @@ def build_gamepad_page(win) -> Adw.PreferencesPage:
     info_row.set_use_markup(False)
     dev_group.add(info_row)
 
-    ds4_fix_script = CFG / "theme-hub" / "fix-dualshock.sh"
+    ds4_fix_script = Path("/usr/local/libexec/niri-ascii/fix-dualshock.sh")
     needs_ds4_fix = False
     if ds4_fix_script.is_file():
         bt_in = Path("/etc/bluetooth/input.conf")

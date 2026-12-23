@@ -27,6 +27,7 @@ jobs:
         run: |
           python3 tests/test_debug_report_redaction.py
           python3 tests/test_privileged_helper.py
+          python3 tests/test_root_helper_isolation.py
           python3 tests/test_gpu_handles.py
           python3 tests/test_gpu_power_lifecycle.py
           python3 tests/test_gpu_detect_and_daemon.py
@@ -77,6 +78,7 @@ jobs:
         run: |
           shellcheck \
             install.sh \
+            install-system-helpers.sh \
             update.sh \
             niri-debug-report \
             gpu-run \
@@ -86,6 +88,8 @@ jobs:
             config/niri/swaync-ctl.sh \
             config/theme-hub/gpu-policy-helper.sh \
             config/theme-hub/install-gpu-policy.sh \
+            config/theme-hub/install-vpn-helper.sh \
+            config/theme-hub/fix-dualshock.sh \
             tests/test_install_mock.sh \
             tests/test_install_login_restore.sh \
             tests/test_gpu_power_state_mock.sh \

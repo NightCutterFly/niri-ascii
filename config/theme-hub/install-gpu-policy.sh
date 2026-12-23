@@ -5,17 +5,50 @@
 # Безопасно и идемпотентно: создаёт резервную копию .bak-pre-policy.
 set -euo pipefail
 
-TARGET="${GPU_POLICY_TARGET:-/usr/local/bin/gpu-power-state.sh}"
-POLICY_CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
-SHARE_DIR="${GPU_POLICY_SHARE_DIR:-/usr/local/share/niri-ascii}"
-PM_CONF="${GPU_POLICY_PM_CONF:-/etc/modprobe.d/nvidia-pm.conf}"
-
-if [[ "${GPU_POLICY_SKIP_ROOT_CHECK:-0}" != "1" && $EUID -ne 0 ]]; then
+if [[ $EUID -eq 0 ]]; then
+  TARGET="/usr/local/bin/gpu-power-state.sh"
+  POLICY_CONF="/etc/gpu-power-policy.conf"
+  SHARE_DIR="/usr/local/share/niri-ascii"
+  PM_CONF="/etc/modprobe.d/nvidia-pm.conf"
+elif [[ "${GPU_POLICY_SKIP_ROOT_CHECK:-0}" == "1" ]]; then
+  TARGET="${GPU_POLICY_TARGET:-/usr/local/bin/gpu-power-state.sh}"
+  POLICY_CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
+  SHARE_DIR="${GPU_POLICY_SHARE_DIR:-/usr/local/share/niri-ascii}"
+  PM_CONF="${GPU_POLICY_PM_CONF:-/etc/modprobe.d/nvidia-pm.conf}"
+else
   echo "Запустите скрипт с правами root: sudo $0" >&2
   exit 1
 fi
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ $EUID -eq 0 ]]; then
+  python3 - "$SRC_DIR" <<'PY'
+import os
+from pathlib import Path
+import stat
+import sys
+
+src_dir = Path(sys.argv[1])
+def check_path(p: Path, expect_dir: bool = False) -> None:
+    st = os.lstat(p)
+    if expect_dir and not stat.S_ISDIR(st.st_mode):
+        raise SystemExit(f"Ошибка безопасности: {p} не является каталогом")
+    if not expect_dir and not stat.S_ISREG(st.st_mode):
+        raise SystemExit(f"Ошибка безопасности: {p} не является обычным файлом (симлинки запрещены)")
+    if st.st_uid != 0 or (st.st_mode & 0o022) != 0:
+        raise SystemExit(
+            f"Ошибка безопасности: {p} должен принадлежать root и не быть доступен на запись группе/остальным "
+            "(запустите sudo ./install-system-helpers.sh)"
+        )
+
+check_path(src_dir, expect_dir=True)
+for fn in ("gpu-power-state.sh", "gpu_handles.py"):
+    cand = src_dir / fn
+    if cand.exists() or cand.is_symlink():
+        check_path(cand, expect_dir=False)
+PY
+fi
 if [[ -f "$SRC_DIR/gpu_handles.py" ]]; then
   install -d -m 0755 "$SHARE_DIR"
   install -m 0755 "$SRC_DIR/gpu_handles.py" "$SHARE_DIR/gpu_handles.py"

@@ -355,21 +355,20 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   fi
 fi
 
-# Install/update fixed privileged helper (/usr/local/libexec/niri-ascii/niri-ascii-helper, root:root 0755)
-PRIV_HELPER_SRC="$REPO_DIR/config/theme-hub/niri-ascii-helper.py"
-PRIV_HELPER_DST="/usr/local/libexec/niri-ascii/niri-ascii-helper"
-if [[ "${NIRI_INSTALL_SKIP_PRIV_HELPER:-0}" != "1" && -f "$PRIV_HELPER_SRC" ]]; then
+# Install/update fixed privileged helpers (/usr/local/libexec/niri-ascii/*, root:root 0755)
+SYS_HELPERS_SCRIPT="$REPO_DIR/install-system-helpers.sh"
+if [[ "${NIRI_INSTALL_SKIP_PRIV_HELPER:-0}" != "1" && -f "$SYS_HELPERS_SCRIPT" ]]; then
   if [[ $EUID -eq 0 ]]; then
-    install -D -m 0755 -o root -g root "$PRIV_HELPER_SRC" "$PRIV_HELPER_DST"
-  elif [[ -t 0 && -t 1 ]] && command -v sudo >/dev/null 2>&1; then
-    if [[ ! -f "$PRIV_HELPER_DST" ]] || ! cmp -s "$PRIV_HELPER_SRC" "$PRIV_HELPER_DST"; then
-      echo "==> Updating privileged helper at $PRIV_HELPER_DST (requires sudo)..."
-      sudo install -D -m 0755 -o root -g root "$PRIV_HELPER_SRC" "$PRIV_HELPER_DST" \
-        || echo "Warning: failed to update $PRIV_HELPER_DST. Run manually: sudo install -D -m 0755 -o root -g root ~/.config/theme-hub/niri-ascii-helper.py $PRIV_HELPER_DST"
+    "$SYS_HELPERS_SCRIPT"
+  elif ! "$SYS_HELPERS_SCRIPT" --check 2>/dev/null; then
+    if [[ -t 0 && -t 1 ]] && command -v sudo >/dev/null 2>&1; then
+      echo "==> Updating system privileged helpers (requires sudo)..."
+      sudo "$SYS_HELPERS_SCRIPT" \
+        || echo "Warning: failed to update system helpers. Run manually: sudo $SYS_HELPERS_SCRIPT"
+    else
+      echo "Note: update system privileged helpers manually for Theme Hub root actions:"
+      echo "      sudo $SYS_HELPERS_SCRIPT"
     fi
-  else
-    echo "Note: update privileged helper manually for Theme Hub root actions:"
-    echo "      sudo install -D -m 0755 -o root -g root ~/.config/theme-hub/niri-ascii-helper.py $PRIV_HELPER_DST"
   fi
 fi
 

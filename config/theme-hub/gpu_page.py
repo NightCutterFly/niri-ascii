@@ -38,7 +38,7 @@ POLICY_CONF = Path("/etc/gpu-power-policy.conf")
 GPU_SCRIPT = Path("/usr/local/bin/gpu-power-state.sh")
 GPU_HANDLES_DST = Path("/usr/local/share/niri-ascii/gpu_handles.py")
 PM_CONF = Path("/etc/modprobe.d/nvidia-pm.conf")
-INSTALL_BACKEND_SCRIPT = CFG / "theme-hub" / "install-gpu-policy.sh"
+INSTALL_BACKEND_SCRIPT = Path("/usr/local/libexec/niri-ascii/install-gpu-policy.sh")
 GPU_RUN = HOME / ".local" / "bin" / "gpu-run"
 SWITCH_DAEMON = CFG / "theme-hub" / "gpu-switch-daemon.py"
 USER_APPS_DIR = HOME / ".local" / "share" / "applications"
@@ -468,7 +468,11 @@ def install_gpu_backend(
     """Запускает установщик/патчер GPU backend с правами root и перепроверяет результат."""
     installer_p = patch_script if patch_script is not None else INSTALL_BACKEND_SCRIPT
     if not installer_p.is_file():
-        return False, f"Установщик GPU backend не найден: {installer_p}"
+        return (
+            False,
+            f"Установщик GPU backend не найден: {installer_p}. "
+            "Обновите системные helper-ы: sudo ~/niri-ascii-dotfiles/install-system-helpers.sh",
+        )
 
     ok, msg = _run_helper(["gpu-install-backend"])
     if not ok:

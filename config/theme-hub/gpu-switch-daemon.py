@@ -24,6 +24,7 @@ import re
 import shlex
 import signal
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -36,7 +37,7 @@ import gpu_handles
 HOME = Path.home()
 CFG = HOME / ".config"
 GPU_STATE_PATH = CFG / "theme-hub" / "gpu-state.json"
-GPU_POLICY_HELPER = CFG / "theme-hub" / "gpu-policy-helper.sh"
+GPU_POLICY_HELPER = Path("/usr/local/libexec/niri-ascii/gpu-policy-helper.sh")
 GPU_RUN = HOME / ".local" / "bin" / "gpu-run"
 WP_CTL = CFG / "theme-hub" / "wallpaper-ctl.sh"
 LOCK_FILE = HOME / ".cache" / "theme-hub" / "gpu-switch-daemon.lock"
@@ -577,9 +578,27 @@ def _nvidia_module_available() -> bool:
         return True
 
 
+def _is_trusted_policy_helper(path: Path) -> bool:
+    """Проверяет, что helper принадлежит root, не симлинк и не доступен на запись группе/остальным."""
+    try:
+        pst = os.lstat(path.parent)
+        fst = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(pst.st_mode) or not stat.S_ISREG(fst.st_mode):
+        return False
+    if pst.st_uid != 0 or fst.st_uid != 0:
+        return False
+    if (pst.st_mode & 0o022) != 0 or (fst.st_mode & 0o022) != 0:
+        return False
+    if (fst.st_mode & 0o111) == 0:
+        return False
+    return True
+
+
 def _apply_dgpu_action(policy_mode: str, action: str) -> bool:
-    """Применяет режим dGPU через pkexec gpu-policy-helper.sh (без ошибок разметки в polkit-gnome)."""
-    if not GPU_POLICY_HELPER.is_file() or not shutil.which("pkexec"):
+    """Применяет режим dGPU через root-owned /usr/local/libexec/niri-ascii/gpu-policy-helper.sh."""
+    if not _is_trusted_policy_helper(GPU_POLICY_HELPER) or not shutil.which("pkexec"):
         return False
     try:
         r = subprocess.run(

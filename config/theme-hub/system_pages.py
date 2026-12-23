@@ -186,8 +186,7 @@ def _validate_privileged_helper(helper_path: Path | None = None) -> tuple[bool, 
         return (
             False,
             f"Системный helper {hp} не установлен. Установите его: "
-            "sudo install -D -m 0755 -o root -g root "
-            "~/.config/theme-hub/niri-ascii-helper.py /usr/local/libexec/niri-ascii/niri-ascii-helper",
+            "sudo ~/niri-ascii-dotfiles/install-system-helpers.sh",
         )
     except OSError as exc:
         return False, f"Не удалось проверить {hp}: {exc}"

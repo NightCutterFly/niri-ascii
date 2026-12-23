@@ -32,7 +32,8 @@ HOME = Path.home()
 CFG = HOME / ".config"
 LOCAL_UPDATER = CFG / "theme-hub" / "xray-sub-update.py"
 SYS_UPDATER = Path("/usr/local/bin/xray-sub-update.py")
-FIX_SCRIPT = CFG / "theme-hub" / "install-vpn-helper.sh"
+LIBEXEC_UPDATER = Path("/usr/local/libexec/niri-ascii/xray-sub-update.py")
+FIX_SCRIPT = Path("/usr/local/libexec/niri-ascii/install-vpn-helper.sh")
 VPN_RUN = HOME / ".local" / "bin" / "vpn-run"
 VPN_STATE_PATH = CFG / "theme-hub" / "vpn-state.json"
 USER_APPS_DIR = HOME / ".local" / "share" / "applications"
@@ -46,7 +47,12 @@ SYNC_MODES = [
 
 
 def _updater_bin() -> str:
-    return str(LOCAL_UPDATER if LOCAL_UPDATER.is_file() else SYS_UPDATER)
+    """Всегда предпочитает root-owned системные копии (локальная ~/.config — только последний read-only фолбэк)."""
+    if SYS_UPDATER.is_file():
+        return str(SYS_UPDATER)
+    if LIBEXEC_UPDATER.is_file():
+        return str(LIBEXEC_UPDATER)
+    return str(LOCAL_UPDATER)
 
 
 def _needs_system_updater_fix() -> bool:
@@ -56,9 +62,9 @@ def _needs_system_updater_fix() -> bool:
         return True
     try:
         sys_txt = SYS_UPDATER.read_text(encoding="utf-8", errors="ignore")
-        if LOCAL_UPDATER.is_file():
-            loc_txt = LOCAL_UPDATER.read_text(encoding="utf-8", errors="ignore")
-            if sys_txt != loc_txt:
+        if LIBEXEC_UPDATER.is_file():
+            ref_txt = LIBEXEC_UPDATER.read_text(encoding="utf-8", errors="ignore")
+            if sys_txt != ref_txt:
                 return True
         return ("probe_node_via_xray" not in sys_txt) or ("Текущий VPS работает стабильно" not in sys_txt)
     except OSError:
@@ -66,7 +72,7 @@ def _needs_system_updater_fix() -> bool:
 
 
 def _fetch_status() -> dict:
-    cmd_py = str(LOCAL_UPDATER if LOCAL_UPDATER.is_file() else SYS_UPDATER)
+    cmd_py = _updater_bin()
     rc, out, _ = sp.run_cmd(["python3", cmd_py, "check"], timeout=6.0)
     if rc == 0 and out:
         try:

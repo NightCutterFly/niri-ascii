@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -32,7 +33,7 @@ if _IS_ROOT:
 
 LIBEXEC_DIR = Path("/usr/local/libexec/niri-ascii") if not _TEST_MODE else SYSROOT / "usr/local/libexec/niri-ascii"
 GPU_SCRIPT = Path("/usr/local/bin/gpu-power-state.sh") if not _TEST_MODE else SYSROOT / "usr/local/bin/gpu-power-state.sh"
-XRAY_UPDATER_SYS = Path("/usr/local/bin/xray-sub-update") if not _TEST_MODE else SYSROOT / "usr/local/bin/xray-sub-update"
+XRAY_UPDATER_SYS = Path("/usr/local/bin/xray-sub-update.py") if not _TEST_MODE else SYSROOT / "usr/local/bin/xray-sub-update.py"
 
 BAT_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 USB_ID_RE = re.compile(r"^[0-9]{1,4}-[0-9]{1,4}(?:\.[0-9]{1,4}){0,8}$")
@@ -116,41 +117,33 @@ def _write_sysfs_file(path: Path, value: str) -> None:
         os.close(fd)
 
 
-def _caller_theme_hub_dir() -> Path | None:
-    """Возвращает каталог ~/.config/theme-hub вызывающего пользователя (для переходного шага 1)."""
-    if _TEST_MODE:
-        cand = SYSROOT / "caller-theme-hub"
-        return cand if cand.is_dir() else None
-    pk_uid = os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID")
-    if pk_uid and pk_uid.isdigit():
-        import pwd
-        try:
-            return Path(pwd.getpwuid(int(pk_uid)).pw_dir) / ".config" / "theme-hub"
-        except KeyError:
-            return None
-    return Path.home() / ".config" / "theme-hub"
+def _is_trusted_root_file(path: Path) -> bool:
+    """Проверяет, что файл и его каталог не являются симлинками и не доступны на запись группе/остальным."""
+    try:
+        pst = os.lstat(path.parent)
+        fst = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(pst.st_mode) or not stat.S_ISREG(fst.st_mode):
+        return False
+    if (pst.st_mode & 0o022) != 0 or (fst.st_mode & 0o022) != 0:
+        return False
+    if _IS_ROOT and (pst.st_uid != 0 or fst.st_uid != 0):
+        return False
+    return True
 
 
 def _resolve_helper_script(name: str) -> Path | None:
     sys_copy = LIBEXEC_DIR / name
-    if sys_copy.is_file():
+    if _is_trusted_root_file(sys_copy):
         return sys_copy
-    caller_dir = _caller_theme_hub_dir()
-    if caller_dir is not None:
-        local_copy = caller_dir / name
-        if local_copy.is_file():
-            return local_copy
     return None
 
 
 def _resolve_xray_updater() -> Path | None:
-    if XRAY_UPDATER_SYS.is_file():
-        return XRAY_UPDATER_SYS
-    caller_dir = _caller_theme_hub_dir()
-    if caller_dir is not None:
-        local_copy = caller_dir / "xray-sub-update.py"
-        if local_copy.is_file():
-            return local_copy
+    for cand in (XRAY_UPDATER_SYS, LIBEXEC_DIR / "xray-sub-update.py"):
+        if _is_trusted_root_file(cand):
+            return cand
     return None
 
 
@@ -196,7 +189,7 @@ def cmd_battery_limit(args: argparse.Namespace) -> int:
 def cmd_gpu_install_backend(_args: argparse.Namespace) -> int:
     script = _resolve_helper_script("install-gpu-policy.sh")
     if script is None:
-        return _die("install-gpu-policy.sh не найден", 1)
+        return _die("доверенный install-gpu-policy.sh не найден в /usr/local/libexec/niri-ascii (запустите sudo ./install-system-helpers.sh)", 1)
     return _run(["/bin/bash", str(script)], timeout=60.0)
 
 
@@ -306,7 +299,7 @@ def cmd_udev_trigger(_args: argparse.Namespace) -> int:
 def cmd_gamepad_fix_ds4(_args: argparse.Namespace) -> int:
     script = _resolve_helper_script("fix-dualshock.sh")
     if script is None:
-        return _die("fix-dualshock.sh не найден", 1)
+        return _die("доверенный fix-dualshock.sh не найден в /usr/local/libexec/niri-ascii (запустите sudo ./install-system-helpers.sh)", 1)
     return _run(["/bin/bash", str(script)], timeout=45.0)
 
 
@@ -533,7 +526,7 @@ def cmd_firewall_disable(_args: argparse.Namespace) -> int:
 def cmd_vpn_install_helper(_args: argparse.Namespace) -> int:
     script = _resolve_helper_script("install-vpn-helper.sh")
     if script is None:
-        return _die("install-vpn-helper.sh не найден", 1)
+        return _die("доверенный install-vpn-helper.sh не найден в /usr/local/libexec/niri-ascii (запустите sudo ./install-system-helpers.sh)", 1)
     return _run(["/bin/bash", str(script)], timeout=60.0)
 
 

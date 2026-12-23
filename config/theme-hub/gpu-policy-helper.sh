@@ -5,8 +5,13 @@ set -euo pipefail
 
 MODE="${1:-auto}"
 ACTION="${2:-auto}"
-CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
-BACKEND_SCRIPT="${GPU_POWER_SCRIPT:-/usr/local/bin/gpu-power-state.sh}"
+if [[ $EUID -eq 0 ]]; then
+  CONF="/etc/gpu-power-policy.conf"
+  BACKEND_SCRIPT="/usr/local/bin/gpu-power-state.sh"
+else
+  CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
+  BACKEND_SCRIPT="${GPU_POWER_SCRIPT:-/usr/local/bin/gpu-power-state.sh}"
+fi
 
 case "$MODE" in
   auto|force-on|force-off) ;;

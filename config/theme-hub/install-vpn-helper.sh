@@ -6,13 +6,36 @@
 #   - Ставит обновлённый скрипт с защитой от фейковых узлов и проверкой HTTPS 204
 set -euo pipefail
 
-if [[ $EUID -ne 0 ]]; then
+if [[ "${VPN_HELPER_SKIP_ROOT_CHECK:-0}" != "1" && $EUID -ne 0 ]]; then
   echo "Запустите от root: sudo $0" >&2
   exit 1
 fi
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$SRC_DIR/xray-sub-update.py"
+
+if [[ $EUID -eq 0 ]]; then
+  python3 - "$SRC_DIR" "$SRC" <<'PY'
+import os
+from pathlib import Path
+import stat
+import sys
+
+src_dir = Path(sys.argv[1])
+src_file = Path(sys.argv[2])
+for p, expect_dir in ((src_dir, True), (src_file, False)):
+    st = os.lstat(p)
+    if expect_dir and not stat.S_ISDIR(st.st_mode):
+        raise SystemExit(f"Ошибка безопасности: {p} не является каталогом")
+    if not expect_dir and not stat.S_ISREG(st.st_mode):
+        raise SystemExit(f"Ошибка безопасности: {p} не является обычным файлом (симлинки запрещены)")
+    if st.st_uid != 0 or (st.st_mode & 0o022) != 0:
+        raise SystemExit(
+            f"Ошибка безопасности: {p} должен принадлежать root и не быть доступен на запись группе/остальным "
+            "(запустите sudo ./install-system-helpers.sh)"
+        )
+PY
+fi
 TARGET="/usr/local/bin/xray-sub-update.py"
 ENV_FILE="/etc/xray/subscription.env"
 SVC_FILE="/etc/systemd/system/xray-sub-update.service"
