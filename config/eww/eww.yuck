@@ -202,7 +202,7 @@
         :tooltip "Звук: клик — мут, ПКМ — pavucontrol"
         :timeout "4s"
         :onclick "~/.config/eww/scripts/toggle-mute.sh sink"
-        :onrightclick "setsid -f pavucontrol >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-pavucontrol.log\" 2>&1 </dev/null"
+        :onrightclick "setsid -f pavucontrol >\"$XDG_RUNTIME_DIR/eww-pavucontrol.log\" 2>&1 </dev/null"
         (image
           :class "ico"
           :path {volume_muted == "muted" ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
@@ -229,7 +229,7 @@
       (button
         :class "pill-btn mini"
         :tooltip "Выбрать устройство вывода"
-        :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-audio.log\" 2>&1 </dev/null"
+        :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >\"$XDG_RUNTIME_DIR/eww-rofi-audio.log\" 2>&1 </dev/null"
         (image :class "ico" :path "__USER_HOME__/.config/eww/icons/chevron.svg" :image-width 10 :image-height 10))
       (box :class "divider")
       (button
@@ -253,8 +253,8 @@
     (button
       :class "pill-btn"
       :tooltip wifi_status
-      :onclick "setsid -f bash -c '~/.config/eww/scripts/rofi-wifi.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-wifi.log\" 2>\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-wifi.err\" </dev/null' >/dev/null 2>&1 </dev/null"
-      :onrightclick "setsid -f kitty --title nmtui -e sudo nmtui >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-nmtui.log\" 2>&1 </dev/null"
+      :onclick "setsid -f bash -c '~/.config/eww/scripts/rofi-wifi.sh >\"$XDG_RUNTIME_DIR/eww-rofi-wifi.log\" 2>\"$XDG_RUNTIME_DIR/eww-rofi-wifi.err\" </dev/null' >/dev/null 2>&1 </dev/null"
+      :onrightclick "setsid -f kitty --title nmtui -e sudo nmtui >\"$XDG_RUNTIME_DIR/eww-nmtui.log\" 2>&1 </dev/null"
       (image
         :class {wifi_status == "Включён · нет подключения" ? "ico dim" : "ico"}
         :path {matches(wifi_status, "^Провод") ? "__USER_HOME__/.config/eww/icons/ethernet.svg" : wifi_status == "Выключен" ? "__USER_HOME__/.config/eww/icons/wifi-off.svg" : "__USER_HOME__/.config/eww/icons/wifi.svg"}
@@ -264,8 +264,8 @@
     (button
       :class "pill-btn"
       :tooltip bluetooth_status
-      :onclick "setsid -f bash -c '~/.config/eww/scripts/rofi-bluetooth.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-bluetooth.log\" 2>\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-bluetooth.err\" </dev/null' >/dev/null 2>&1 </dev/null"
-      :onrightclick "setsid -f blueman-manager >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-blueman.log\" 2>&1 </dev/null"
+      :onclick "setsid -f bash -c '~/.config/eww/scripts/rofi-bluetooth.sh >\"$XDG_RUNTIME_DIR/eww-rofi-bluetooth.log\" 2>\"$XDG_RUNTIME_DIR/eww-rofi-bluetooth.err\" </dev/null' >/dev/null 2>&1 </dev/null"
+      :onrightclick "setsid -f blueman-manager >\"$XDG_RUNTIME_DIR/eww-blueman.log\" 2>&1 </dev/null"
       (image
         :class "ico"
         :path {bluetooth_status == "Выключен" ? "__USER_HOME__/.config/eww/icons/bluetooth-off.svg" : "__USER_HOME__/.config/eww/icons/bluetooth.svg"}
@@ -447,7 +447,7 @@
         :tooltip "Батарея, режим питания, лимит зарядки (ПКМ — Rofi)"
         :timeout "4s"
         :onclick "~/.config/eww/scripts/popup-ctl.sh toggle battery-popup"
-        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-battery.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-battery.log\" 2>&1 </dev/null"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-battery.sh >\"$XDG_RUNTIME_DIR/eww-rofi-battery.log\" 2>&1 </dev/null"
         (box
           :orientation "h"
           :space-evenly false
@@ -479,7 +479,7 @@
         :tooltip "Питание и таймер (ПКМ — Rofi)"
         :timeout "4s"
         :onclick "~/.config/eww/scripts/popup-ctl.sh toggle power-popup"
-        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-power.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-power.log\" 2>\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-power.err\" </dev/null"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-power.sh >\"$XDG_RUNTIME_DIR/eww-rofi-power.log\" 2>\"$XDG_RUNTIME_DIR/eww-rofi-power.err\" </dev/null"
         (image :class "ico" :path "__USER_HOME__/.config/eww/icons/power.svg" :image-width 17 :image-height 17)))))
 
 ;; ---------------- WINDOWS TASKBAR (нижний таскбар) ----------------
@@ -504,7 +504,7 @@
         :tooltip "Питание и таймер (ПКМ — Rofi)"
         :timeout "4s"
         :onclick "~/.config/eww/scripts/popup-ctl.sh toggle power-popup"
-        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-power.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-power.log\" 2>\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-power.err\" </dev/null"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-power.sh >\"$XDG_RUNTIME_DIR/eww-rofi-power.log\" 2>\"$XDG_RUNTIME_DIR/eww-rofi-power.err\" </dev/null"
         (image :class "ico" :path "__USER_HOME__/.config/eww/icons/power.svg" :image-width 17 :image-height 17))
 
       (button
@@ -558,7 +558,7 @@
         :tooltip "Батарея ${battery_info.level} · ${power_profile == 'power-saver' ? 'ECO' : power_profile == 'performance' ? 'PERF' : 'BAL'} · ${battery_estimate} (ЛКМ — попап, ПКМ — Rofi)"
         :timeout "4s"
         :onclick "~/.config/eww/scripts/popup-ctl.sh toggle battery-popup"
-        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-battery.sh >\"${XDG_RUNTIME_DIR:-$HOME/.cache}/eww-rofi-battery.log\" 2>&1 </dev/null"
+        :onrightclick "setsid -f ~/.config/eww/scripts/rofi-battery.sh >\"$XDG_RUNTIME_DIR/eww-rofi-battery.log\" 2>&1 </dev/null"
         (box
           :orientation "h"
           :space-evenly false
