@@ -78,16 +78,29 @@ def _is_enabled_output(info: object) -> bool:
     return isinstance(log, dict) and int(log.get("width") or 0) > 0
 
 
+def _eww_monitor_token_for_output(output_name: str, info: dict) -> str:
+    """
+    Eww (GTK3/Wayland) ищет мониторы по GdkMonitor::model (например "SyncMaster",
+    "LQ156M1JW26"), а не по имени коннектора ("HDMI-A-1"). Используем model из
+    `niri msg -j outputs`, а если model отсутствует — коннектор как fallback.
+    """
+    model = str(info.get("model") or "").strip() if isinstance(info, dict) else ""
+    if model and "\n" not in model and "\r" not in model:
+        return json.dumps(model, ensure_ascii=False)
+    return json.dumps(output_name, ensure_ascii=False)
+
+
 def resolve_effective_monitor(primary_output: str, outputs_data: dict | None) -> tuple[str, str]:
     """
     Возвращает (yuck_monitor_token, output_name):
-      - если primary_output подключён и включён в Niri -> ('"<name>"', "<name>")
+      - если primary_output подключён и включён в Niri -> ('"<model>"', "<name>")
       - иначе -> ("0", fallback_name), чтобы Eww гарантированно открылся на доступном экране.
     """
     if isinstance(outputs_data, dict):
-        if primary_output and _is_enabled_output(outputs_data.get(primary_output)):
-            return f'"{primary_output}"', primary_output
-        enabled = [name for name, info in outputs_data.items() if _is_enabled_output(info)]
+        info = outputs_data.get(primary_output) if primary_output else None
+        if primary_output and _is_enabled_output(info):
+            return _eww_monitor_token_for_output(primary_output, info), primary_output
+        enabled = [name for name, oinfo in outputs_data.items() if _is_enabled_output(oinfo)]
         if enabled:
             enabled.sort(key=lambda n: (0 if n.startswith(BUILTIN_PREFIXES) else 1, n))
             return "0", enabled[0]

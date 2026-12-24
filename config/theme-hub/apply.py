@@ -860,7 +860,10 @@ def _resolve_eww_monitor_token() -> str:
             data = json.loads(r.stdout)
             info = data.get(primary) if isinstance(data, dict) else None
             if isinstance(info, dict) and isinstance(info.get("logical"), dict):
-                return f'"{primary}"'
+                model = str(info.get("model") or "").strip()
+                if model and "\n" not in model and "\r" not in model:
+                    return json.dumps(model, ensure_ascii=False)
+                return json.dumps(primary, ensure_ascii=False)
     except Exception:
         pass
     return "0"

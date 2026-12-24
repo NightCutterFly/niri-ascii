@@ -58,12 +58,19 @@ class PrimaryDisplayBarFitTests(unittest.TestCase):
 
     def test_resolve_effective_monitor_prefers_connected_primary(self):
         outputs = {
-            "eDP-1": {"logical": {"width": 1920, "height": 1080}},
-            "HDMI-A-1": {"logical": {"width": 2560, "height": 1440}},
+            "eDP-1": {"model": "LQ156M1JW26", "logical": {"width": 1920, "height": 1080}},
+            "HDMI-A-1": {"model": "SyncMaster", "logical": {"width": 2560, "height": 1440}},
         }
         tok, name = self.bf.resolve_effective_monitor("HDMI-A-1", outputs)
-        self.assertEqual(tok, '"HDMI-A-1"')
+        self.assertEqual(tok, '"SyncMaster"')
         self.assertEqual(name, "HDMI-A-1")
+
+        # Fallback to connector name if model is missing
+        outputs_no_model = {
+            "HDMI-A-1": {"model": "", "logical": {"width": 2560, "height": 1440}},
+        }
+        tok_fb, _ = self.bf.resolve_effective_monitor("HDMI-A-1", outputs_no_model)
+        self.assertEqual(tok_fb, '"HDMI-A-1"')
 
     def test_resolve_effective_monitor_falls_back_when_disconnected_or_disabled(self):
         outputs_unplugged = {
@@ -91,8 +98,8 @@ class PrimaryDisplayBarFitTests(unittest.TestCase):
             "(defwindow osd-popup\n  :monitor 0\n  :stacking \"overlay\")\n"
         )
         outputs = {
-            "eDP-1": {"logical": {"width": 1920, "height": 1080}},
-            "HDMI-A-1": {"logical": {"width": 1920, "height": 1200}},
+            "eDP-1": {"model": "LQ156M1JW26", "logical": {"width": 1920, "height": 1080}},
+            "HDMI-A-1": {"model": "SyncMaster", "logical": {"width": 1920, "height": 1200}},
         }
         with tempfile.TemporaryDirectory() as td:
             win_yuck = Path(td) / "windows.yuck"
@@ -107,7 +114,7 @@ class PrimaryDisplayBarFitTests(unittest.TestCase):
             self.assertTrue(changed)
             self.assertEqual(eff, "HDMI-A-1")
             txt = win_yuck.read_text(encoding="utf-8")
-            self.assertEqual(txt.count(':monitor "HDMI-A-1"'), 2)
+            self.assertEqual(txt.count(':monitor "SyncMaster"'), 2)
             self.assertNotIn(":monitor 0", txt)
 
             # Second call is a no-op
