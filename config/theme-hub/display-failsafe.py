@@ -29,6 +29,7 @@ HOME = Path.home()
 NIRI_SETTINGS = HOME / ".config" / "niri" / "settings.kdl"
 SYS_STATE = HOME / ".config" / "theme-hub" / "system-state.json"
 LOCK_FILE = HOME / ".cache" / "theme-hub" / "display-failsafe.lock"
+BAR_FIT_PY = HOME / ".config" / "eww" / "scripts" / "bar-fit.py"
 
 BUILTIN_PREFIXES = ("eDP-", "LVDS-", "DSI-")
 
@@ -140,6 +141,31 @@ def notify(title: str, body: str) -> None:
             pass
 
 
+def sync_primary_on_hotplug(outputs: dict) -> None:
+    """Синхронизирует :monitor в Eww и xrandr --primary при подключении/отключении экранов."""
+    if BAR_FIT_PY.is_file():
+        try:
+            subprocess.run(
+                ["python3", str(BAR_FIT_PY), "--sync-monitor"],
+                capture_output=True,
+                timeout=8.0,
+            )
+        except Exception:
+            pass
+    if shutil.which("xrandr") and os.environ.get("DISPLAY") and SYS_STATE.is_file():
+        try:
+            data = json.loads(SYS_STATE.read_text(encoding="utf-8"))
+            prim = str(data.get("primary_output") or "").strip() if isinstance(data, dict) else ""
+            if prim and is_output_enabled(outputs.get(prim)):
+                subprocess.Popen(
+                    ["xrandr", "--output", prim, "--primary"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        except Exception:
+            pass
+
+
 def check_and_recover(dry_run: bool = False) -> tuple[bool, str]:
     """Проверяет подключённые экраны. Если все выключены — включает встроенный/первый."""
     outputs = get_niri_outputs()
@@ -150,6 +176,8 @@ def check_and_recover(dry_run: bool = False) -> tuple[bool, str]:
 
     enabled = [name for name, info in outputs.items() if is_output_enabled(info)]
     if enabled:
+        if not dry_run:
+            sync_primary_on_hotplug(outputs)
         return False, f"ok ({', '.join(sorted(enabled))})"
 
     target = pick_fallback_output(outputs)

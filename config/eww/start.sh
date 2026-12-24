@@ -68,6 +68,10 @@ else
     rm -f "$_ts_ref"
   fi
 
+  # Синхронизируем :monitor в windows.yuck с доступными экранами до старта eww
+  # (если основной внешний монитор отключён, безопасно откатится на 0).
+  python3 "$CFG/scripts/bar-fit.py" --sync-monitor-only >/dev/null 2>&1 || true
+
   # Один процесс: сам поднимет демон и откроет bar без IPC-гонки.
   # Важно: закрываем fd 9 (9>&-), иначе демон унаследует flock.
   timeout 5 eww open bar >/dev/null 2>&1 </dev/null 9>&- || true

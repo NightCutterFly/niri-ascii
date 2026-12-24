@@ -317,6 +317,8 @@ def write_niri_settings_kdl(st: dict) -> tuple[bool, str]:
     lines = ["// Сгенерировано Центром настроек (Theme Hub)"]
 
     # Дисплеи
+    primary_out = str(st.get("primary_output") or "").strip()
+    emitted_primary = False
     for out_name, ocfg in (st.get("outputs") or {}).items():
         if not isinstance(ocfg, dict):
             continue
@@ -330,6 +332,13 @@ def write_niri_settings_kdl(st: dict) -> tuple[bool, str]:
             lines.append(f'    transform "{tr}"')
         if ocfg.get("vrr"):
             lines.append("    variable-refresh-rate")
+        if primary_out and out_name == primary_out:
+            lines.append("    focus-at-startup")
+            emitted_primary = True
+        lines.append("}")
+    if primary_out and not emitted_primary:
+        lines.append(f'output "{primary_out}" {{')
+        lines.append("    focus-at-startup")
         lines.append("}")
 
     # Клавиатура, тачпад, мышь

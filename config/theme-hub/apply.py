@@ -839,6 +839,33 @@ def generate_wallpaper_theme() -> dict | None:
         return None
 
 
+def _resolve_eww_monitor_token() -> str:
+    """Возвращает токен :monitor для windows.yuck (`\"HDMI-A-1\"` или `0`)."""
+    sys_state = CFG / "theme-hub" / "system-state.json"
+    primary = ""
+    try:
+        if sys_state.is_file():
+            d = json.loads(sys_state.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                val = str(d.get("primary_output") or "").strip()
+                if val and re.fullmatch(r"[A-Za-z0-9._-]+", val):
+                    primary = val
+    except Exception:
+        pass
+    if not primary:
+        return "0"
+    try:
+        r = subprocess.run(["niri", "msg", "-j", "outputs"], capture_output=True, text=True, timeout=2.0)
+        if r.returncode == 0 and r.stdout.strip():
+            data = json.loads(r.stdout)
+            info = data.get(primary) if isinstance(data, dict) else None
+            if isinstance(info, dict) and isinstance(info.get("logical"), dict):
+                return f'"{primary}"'
+    except Exception:
+        pass
+    return "0"
+
+
 def build_eww_windows_yuck(lay: dict) -> str:
     edge = lay.get("bar_edge", "top")
     bar_h = int(lay.get("bar_height", 42))
@@ -886,10 +913,11 @@ def build_eww_windows_yuck(lay: dict) -> str:
           :value {osd_val == "" ? "0" : osd_val}
           :onchange "~/.config/eww/scripts/osd.sh set ${osd_kind} {}")"""
 
+    mon_tok = _resolve_eww_monitor_token()
     return f""";; Сгенерировано Theme Hub — геометрия окон Eww (макет: {lay.get('id')})
 
 (defwindow bar
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "0%"
     :y "0px"
@@ -902,7 +930,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
   {bar_widget_expr})
 
 (defwindow popup-backdrop
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "0px"
     :y "{bd_y}"
@@ -917,7 +945,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
     :onclick "~/.config/eww/scripts/popup-ctl.sh close-all"))
 
 (defwindow calendar
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "{cal_x}"
     :y "{pop_y}"
@@ -934,7 +962,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
     (calendar_widget)))
 
 (defwindow media-popup
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "{media_x}"
     :y "{pop_y}"
@@ -951,7 +979,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
     (media_popup_widget)))
 
 (defwindow battery-popup
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "{bat_x}"
     :y "{pop_y}"
@@ -968,7 +996,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
     (battery_popup_widget)))
 
 (defwindow power-popup
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "{power_x}"
     :y "{pop_y}"
@@ -985,7 +1013,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
     (power_popup_widget)))
 
 (defwindow osd-popup
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "0px"
     :y "{osd_y}"
@@ -1026,7 +1054,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
           :text osd_text)))))
 
 (defwindow brightness-input
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "{bright_x}"
     :y "{pop_y}"
@@ -1050,7 +1078,7 @@ def build_eww_windows_yuck(lay: dict) -> str:
       :p1 15 :p2 35 :p3 60 :p4 80 :p5 100)))
 
 (defwindow volume-input
-  :monitor 0
+  :monitor {mon_tok}
   :geometry (geometry
     :x "{vol_x}"
     :y "{pop_y}"

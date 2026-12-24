@@ -158,12 +158,15 @@ def parse_niri_outputs_full() -> list[dict]:
                         "vrr_mode": vrr_mode,
                     })
                 if outputs:
-                    # Восстановим vrr_mode=on-demand из сохранённого system-state, если задан
-                    saved_v2 = (sp.load_sys_state().get("outputs_v2") or {})
+                    # Восстановим vrr_mode=on-demand и primary_output из сохранённого system-state
+                    saved_st = sp.load_sys_state()
+                    saved_v2 = (saved_st.get("outputs_v2") or {})
+                    saved_primary = str(saved_st.get("primary_output") or "").strip()
                     for o in outputs:
                         sv = saved_v2.get(o["name"])
                         if isinstance(sv, dict) and sv.get("vrr_mode") == "on-demand" and o["vrr_supported"]:
                             o["vrr_mode"] = "on-demand"
+                        o["primary"] = bool(saved_primary and o["name"] == saved_primary and o["enabled"])
                     return outputs
         except Exception:
             pass
@@ -193,6 +196,7 @@ def parse_niri_outputs_full() -> list[dict]:
                 "logical_h": 1080,
                 "vrr_supported": False,
                 "vrr_mode": "off",
+                "primary": False,
             }
             outputs.append(cur)
             in_modes = False
@@ -258,6 +262,9 @@ def parse_niri_outputs_full() -> list[dict]:
                 res, hz = tok.split("@", 1)
                 pref = "preferred" in s
                 cur["modes"].append((res, hz, pref))
+    saved_primary = str(sp.load_sys_state().get("primary_output") or "").strip()
+    for o in outputs:
+        o["primary"] = bool(saved_primary and o["name"] == saved_primary and o["enabled"])
     return outputs
 
 
@@ -493,9 +500,11 @@ class MonitorCanvas(Gtk.DrawingArea):
             cr.rectangle(rx, ry, rw, rh)
             cr.fill()
 
-            cr.set_line_width(2.2 if sel else 1.2)
+            cr.set_line_width(2.2 if sel else (1.8 if o.get("primary") else 1.2))
             if sel:
                 cr.set_source_rgba(0.55, 0.78, 1.0, 0.98)
+            elif o.get("primary"):
+                cr.set_source_rgba(0.95, 0.78, 0.32, 0.95)
             else:
                 cr.set_source_rgba(1.0, 1.0, 1.0, 0.28)
             cr.rectangle(rx, ry, rw, rh)
@@ -505,7 +514,8 @@ class MonitorCanvas(Gtk.DrawingArea):
             cr.select_font_face("monospace", 0, 1)
             cr.set_font_size(12.0)
             cr.set_source_rgba(0.95, 0.97, 1.0, 0.95 if o["enabled"] else 0.5)
-            label = f"{o['name']}" + ("" if o["enabled"] else " [ВЫКЛ]")
+            star = "★ " if o.get("primary") else ""
+            label = f"{star}{o['name']}" + ("" if o["enabled"] else " [ВЫКЛ]")
             ext = cr.text_extents(label)
             cr.move_to(rx + (rw - ext.width) * 0.5, ry + rh * 0.44)
             cr.show_text(label)
@@ -539,7 +549,10 @@ def save_outputs_to_settings_kdl(st: dict, outputs: list[dict]) -> tuple[bool, s
     fresh = sp.load_sys_state()
     fresh.update(st)
     out_dict: dict[str, dict] = {}
+    primary_name = ""
     for o in outputs:
+        if o.get("primary") and o.get("enabled", True):
+            primary_name = o["name"]
         out_dict[o["name"]] = {
             "enabled": bool(o["enabled"]),
             "mode": f"{o['current_res']}@{o['current_hz']}",
@@ -553,14 +566,88 @@ def save_outputs_to_settings_kdl(st: dict, outputs: list[dict]) -> tuple[bool, s
         }
     fresh["outputs_v2"] = out_dict
     st["outputs_v2"] = out_dict
+    # Если ранее выбранный основной монитор отключён, сбрасываем primary_output
+    cur_primary = str(fresh.get("primary_output") or "").strip()
+    if primary_name:
+        fresh["primary_output"] = primary_name
+        st["primary_output"] = primary_name
+    elif cur_primary and cur_primary in out_dict and not out_dict[cur_primary].get("enabled", True):
+        fresh["primary_output"] = ""
+        st["primary_output"] = ""
     return write_extended_niri_settings(fresh)
+
+
+def sync_swaync_primary_output(name: str, swaync_cfg_path: Path | None = None) -> bool:
+    """Обновляет предпочтительный монитор уведомлений и центра управления в SwayNC."""
+    cfg_path = swaync_cfg_path if swaync_cfg_path is not None else sp.SWAYNC_CFG
+    if not cfg_path.is_file():
+        return False
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return False
+    except Exception:
+        return False
+    clean = str(name or "").strip()
+    changed = False
+    for key in ("notification-window-preferred-output", "control-center-preferred-output"):
+        if data.get(key, "") != clean:
+            if clean:
+                data[key] = clean
+            else:
+                data.pop(key, None)
+            changed = True
+    if changed:
+        sp.atomic_write(cfg_path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return changed
+
+
+def apply_primary_output(name: str, st: dict, outputs: list[dict] | None = None) -> tuple[bool, str]:
+    """
+    Назначает основной дисплей (или '' для авто):
+      1. Сохраняет primary_output в system-state.json и пишет focus-at-startup в settings.kdl.
+      2. Переносит уведомления и панель SwayNC на выбранный монитор.
+      3. Обновляет :monitor в ~/.config/eww/windows.yuck и переносит панель Eww.
+      4. Выставляет фокус Niri и XWayland primary (xrandr --primary) при наличии.
+    """
+    clean = str(name or "").strip()
+    if clean and not re.fullmatch(r"[A-Za-z0-9._-]+", clean):
+        return False, "Некорректное имя монитора"
+
+    fresh = sp.load_sys_state()
+    fresh.update(st)
+    fresh["primary_output"] = clean
+    st["primary_output"] = clean
+    if outputs is not None:
+        for o in outputs:
+            o["primary"] = bool(clean and o["name"] == clean and o.get("enabled", True))
+
+    ok, msg = write_extended_niri_settings(fresh)
+    if not ok:
+        return False, msg
+
+    if sync_swaync_primary_output(clean) and shutil.which("swaync-client"):
+        sp.spawn_bg(["swaync-client", "--reload-config"])
+
+    if clean:
+        sp.run_cmd(["niri", "msg", "action", "focus-monitor", clean], timeout=2.0)
+        if shutil.which("xrandr") and os.environ.get("DISPLAY"):
+            sp.spawn_bg(["xrandr", "--output", clean, "--primary"])
+
+    bar_fit = sp.EWW_SCRIPTS / "bar-fit.py"
+    if bar_fit.is_file():
+        sp.spawn_bg(["python3", str(bar_fit), "--sync-monitor", "--reopen"])
+
+    return True, "OK"
 
 
 def write_extended_niri_settings(st: dict) -> tuple[bool, str]:
     sp.ensure_niri_settings_include()
     lines = ["// Сгенерировано Центром настроек (Theme Hub)"]
 
+    primary_out = str(st.get("primary_output") or "").strip()
     out_v2 = st.get("outputs_v2") or {}
+    emitted_primary = False
     for out_name, ocfg in out_v2.items():
         if not isinstance(ocfg, dict):
             continue
@@ -584,6 +671,13 @@ def write_extended_niri_settings(st: dict) -> tuple[bool, str]:
                 lines.append("    variable-refresh-rate")
             elif vm == "on-demand":
                 lines.append("    variable-refresh-rate on-demand=true")
+            if primary_out and out_name == primary_out:
+                lines.append("    focus-at-startup")
+                emitted_primary = True
+        lines.append("}")
+    if primary_out and not emitted_primary and primary_out not in out_v2:
+        lines.append(f'output "{primary_out}" {{')
+        lines.append("    focus-at-startup")
         lines.append("}")
 
     # Секция input из system_pages
@@ -690,6 +784,12 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
     )
     cfg_group.add(enable_row)
 
+    primary_row = Adw.SwitchRow(
+        title="Основной дисплей",
+        subtitle="Панель Eww, уведомления SwayNC, фокус Niri и XWayland",
+    )
+    cfg_group.add(primary_row)
+
     res_row = Adw.ComboRow(title="Разрешение экрана")
     cfg_group.add(res_row)
 
@@ -779,6 +879,8 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
         canvas.queue_draw()
 
         enable_row.set_active(bool(o["enabled"]))
+        primary_row.set_active(bool(o.get("primary")))
+        primary_row.set_sensitive(bool(o["enabled"]))
 
         # Уникальные разрешения по убыванию площади
         seen_r: list[str] = []
@@ -827,6 +929,12 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
         if not o:
             return
         o["enabled"] = bool(enable_row.get_active())
+        if not o["enabled"] and o.get("primary"):
+            o["primary"] = False
+            updating[0] = True
+            primary_row.set_active(False)
+            updating[0] = False
+        primary_row.set_sensitive(bool(o["enabled"]))
         if cur_hz_list and 0 <= hz_row.get_selected() < len(cur_hz_list):
             o["current_hz"] = cur_hz_list[hz_row.get_selected()]
         o["scale"] = round(float(scale_spin.get_value()), 2)
@@ -862,7 +970,7 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
                 else:
                     sp.run_cmd(["niri", "msg", "output", nm, "vrr", "on" if o["vrr_mode"] == "on" else "off"], timeout=2.0)
         # Переоткрываем bar в Eww после изменения масштаба/разрешения, чтобы wlr-layer-shell пересчитал ширину
-        sp.spawn_bg(["bash", "-c", "sleep 0.35 && python3 ~/.config/eww/scripts/bar-fit.py --reopen"])
+        sp.spawn_bg(["bash", "-c", "sleep 0.35 && python3 ~/.config/eww/scripts/bar-fit.py --sync-monitor --reopen"])
 
     def _on_apply_clicked(*_):
         if not outputs:
@@ -913,11 +1021,28 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
         out_row.set_model(Gtk.StringList.new([f"{o['name']} · {o['desc'][:32]}" for o in outputs] or ["eDP-1"]))
         _sync_controls()
 
+    def _on_primary_toggled(*_):
+        if updating[0]:
+            return
+        o = _cur_out()
+        if not o or not o.get("enabled", True):
+            return
+        new_primary = o["name"] if primary_row.get_active() else ""
+        ok, msg = apply_primary_output(new_primary, st, outputs)
+        canvas.queue_draw()
+        if ok:
+            win.show_toast(
+                f"Основной дисплей: {new_primary}" if new_primary else i18n.tr("Основной дисплей: авто")
+            )
+        else:
+            win.show_toast(f"Ошибка KDL: {msg[:80]}")
+
     _sync_controls()
     out_row.connect("notify::selected", _sync_controls)
     res_row.connect("notify::selected", _on_res_selected)
     hz_row.connect("notify::selected", _on_live_field)
     enable_row.connect("notify::active", _on_live_field)
+    primary_row.connect("notify::active", _on_primary_toggled)
     scale_spin.connect("notify::value", _on_live_field)
     trans_row.connect("notify::selected", _on_live_field)
     pos_x_row.connect("notify::value", _on_live_field)
