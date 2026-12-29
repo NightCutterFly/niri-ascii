@@ -406,15 +406,16 @@ def build_top_list(apps: dict[str, dict], cfg: dict, counts: dict[str, int]) -> 
     seen_paths: set[str] = set()
     hidden_set = set(cfg.get("hidden", []))
 
-    # 1. Закреплённые вручную — всегда первыми в указанном порядке
+    # 1. Закреплённые вручную — всегда первыми в указанном порядке (не обрезаем закреплённые)
     for did in cfg.get("pinned", []):
         app = apps.get(did)
         if app and app["path"] not in seen_paths:
             seen_paths.add(app["path"])
             item = dict(app, pinned=True)
             result.append(item)
-            if len(result) >= MAX_APP_SLOTS:
-                return result
+
+    if len(result) >= MAX_APP_SLOTS:
+        return result
 
     # 2. Автоматический топ по частоте запусков
     for did, _cnt in sorted(counts.items(), key=lambda kv: -kv[1]):
@@ -495,8 +496,48 @@ def print_row(label: str, icon: str, info: str) -> None:
     sys.stdout.write(f"{label}\0icon\x1f{icon}\x1finfo\x1f{info}\n")
 
 
+def _write_header(prompt: str, message: str = "", no_custom: bool = True, keep_selection: bool = False) -> None:
+    nc = "true" if no_custom else "false"
+    sys.stdout.write(f"\0prompt\x1f{prompt}\n\0message\x1f{message}\n\0no-custom\x1f{nc}\n")
+    if keep_selection:
+        sys.stdout.write("\0keep-selection\x1ftrue\n")
+
+
+def _materialize_order(apps: dict[str, dict], cfg: dict, counts: dict[str, int]) -> list[str]:
+    """Фиксирует текущий видимый список TOP в упорядоченный список desktop id."""
+    return [app["id"] for app in build_top_list(apps, cfg, counts)]
+
+
+def _save_order(cfg: dict, apps: dict[str, dict], order: list[str]) -> None:
+    seen_paths: set[str] = set()
+    cleaned: list[str] = []
+    unhide: set[str] = set()
+    for did in order:
+        app = apps.get(did)
+        if not app:
+            continue
+        if app["path"] in seen_paths:
+            continue
+        seen_paths.add(app["path"])
+        cleaned.append(did)
+        unhide.add(did)
+        unhide.add(app["file_name"])
+    cfg["pinned"] = cleaned
+    cfg["hidden"] = [x for x in cfg.get("hidden", []) if x not in unhide]
+    save_config(cfg)
+
+
+def _hidden_apps_list(apps: dict[str, dict], cfg: dict) -> list[dict]:
+    hidden_set = set(cfg.get("hidden", []))
+    by_path: dict[str, dict] = {}
+    for a in apps.values():
+        if a["id"] in hidden_set or a["file_name"] in hidden_set:
+            by_path.setdefault(a["path"], a)
+    return sorted(by_path.values(), key=lambda x: x["name"].lower())
+
+
 def render_main(apps: dict[str, dict], cfg: dict, counts: dict[str, int]) -> None:
-    sys.stdout.write("\0prompt\x1fTOP\n\0message\x1f\n\0no-custom\x1ftrue\n")
+    _write_header("TOP")
     top = build_top_list(apps, cfg, counts)
     for app in top:
         title = f"★ {app['name']}" if app.get("pinned") else app["name"]
@@ -505,22 +546,40 @@ def render_main(apps: dict[str, dict], cfg: dict, counts: dict[str, int]) -> Non
     print_row("Настроить", "preferences-system", "menu:manage")
 
 
-def render_manage(cfg: dict) -> None:
-    sys.stdout.write("\0prompt\x1fНастройка TOP\n\0message\x1f\n\0no-custom\x1ftrue\n")
-    print_row("+ Найти приложение по пути", "system-search", "menu:add-custom")
-    print_row("+ Закрепить приложение", "list-add", "menu:add")
-    print_row("↑ Поднять в начало", "go-top", "menu:top")
-    print_row("− Убрать из вкладки", "list-remove", "menu:remove")
-    if cfg.get("hidden"):
+def _spawn_gui_manager() -> None:
+    """Открывает графический редактор порядка и списка TOP (GTK4 + Libadwaita)."""
+    manager_path = Path(__file__).resolve().with_name("top-apps-manager.py")
+    subprocess.Popen(
+        [sys.executable, str(manager_path)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+
+
+def render_manage(apps: dict[str, dict], cfg: dict) -> None:
+    _write_header("Настройка TOP", "Добавление, удаление и изменение порядка приложений")
+    print_row("⇄ Настроить в окне (drag & drop)", "preferences-other", "menu:gui")
+    print_row("+ Добавить приложение", "list-add", "menu:add")
+    print_row("+ Найти по пути / файлу", "system-search", "menu:add-custom")
+    print_row("− Убрать приложение", "list-remove", "menu:remove")
+    hidden_apps = _hidden_apps_list(apps, cfg)
+    if hidden_apps:
+        print_row(f"↺ Вернуть скрытые ({len(hidden_apps)})", "edit-undo", "menu:hidden")
+    elif cfg.get("hidden"):
         print_row("↺ Вернуть скрытые", "edit-undo", "menu:reset-hidden")
-    print_row("← Назад", "go-previous", "menu:back")
+    if cfg.get("pinned"):
+        print_row("↺ Сбросить порядок (авто)", "view-refresh", "menu:reset-order")
+    print_row("← Назад к TOP", "go-previous", "menu:back")
 
 
 def render_add_custom(msg: str = "") -> None:
     hint = msg or "Введите путь к бинарнику/AppImage и нажмите Enter, либо выберите файл через окно"
-    sys.stdout.write(f"\0prompt\x1fПуть к приложению\n\0message\x1f{hint}\n\0no-custom\x1ffalse\n")
+    _write_header("Путь к приложению", hint, no_custom=False)
     print_row("Выбрать файл через окно…", "folder-open", "custom:browse")
-    print_row("← Назад", "go-previous", "menu:back")
+    print_row("← Назад", "go-previous", "menu:manage")
 
 
 def unique_sorted_apps(apps: dict[str, dict]) -> list[dict]:
@@ -530,23 +589,91 @@ def unique_sorted_apps(apps: dict[str, dict]) -> list[dict]:
     return sorted(by_path.values(), key=lambda x: x["name"].lower())
 
 
-def render_add_list(apps: dict[str, dict], cfg: dict) -> None:
-    sys.stdout.write("\0prompt\x1fЗакрепить\n\0message\x1f\n\0no-custom\x1ftrue\n")
+def render_add_list(apps: dict[str, dict], cfg: dict, keep_selection: bool = False) -> None:
+    _write_header("Добавить в TOP", "Выберите приложение, чтобы добавить его в TOP", keep_selection=keep_selection)
     print_row("← Назад", "go-previous", "menu:manage")
     pinned_set = set(cfg.get("pinned", []))
+    hidden_set = set(cfg.get("hidden", []))
     for app in unique_sorted_apps(apps):
         if app["id"] in pinned_set or app["file_name"] in pinned_set:
             continue
         if app["file_name"] in AUTO_IGNORE:
             continue
-        print_row(app["name"], app["icon"], f"pin:{app['id']}")
+        label = f"{app['name']} (скрыто)" if (app["id"] in hidden_set or app["file_name"] in hidden_set) else app["name"]
+        print_row(label, app["icon"], f"pin:{app['id']}")
 
 
-def render_pick_from_top(apps: dict[str, dict], cfg: dict, counts: dict[str, int], prefix: str, prompt: str) -> None:
-    sys.stdout.write(f"\0prompt\x1f{prompt}\n\0message\x1f\n\0no-custom\x1ftrue\n")
+def render_remove_list(apps: dict[str, dict], cfg: dict, counts: dict[str, int], keep_selection: bool = False) -> None:
+    _write_header("Убрать из TOP", "Выберите приложение, чтобы скрыть его из вкладки TOP", keep_selection=keep_selection)
     print_row("← Назад", "go-previous", "menu:manage")
-    for app in build_top_list(apps, cfg, counts):
-        print_row(app["name"], app["icon"], f"{prefix}:{app['id']}")
+    for idx, app in enumerate(build_top_list(apps, cfg, counts), start=1):
+        print_row(f"{idx}. {app['name']}", app["icon"], f"remove:{app['id']}")
+
+
+def render_hidden_list(apps: dict[str, dict], cfg: dict, keep_selection: bool = False) -> None:
+    _write_header("Вернуть скрытые", "Выберите приложение для возврата или верните все сразу", keep_selection=keep_selection)
+    print_row("← Назад", "go-previous", "menu:manage")
+    print_row("↺ Вернуть все скрытые", "edit-undo", "menu:reset-hidden")
+    for app in _hidden_apps_list(apps, cfg):
+        print_row(app["name"], app["icon"], f"unhide:{app['id']}")
+
+
+def render_reorder_list(apps: dict[str, dict], cfg: dict, counts: dict[str, int]) -> None:
+    _write_header("Порядок TOP", "Выберите приложение, чтобы переместить его выше, ниже или поменять местами")
+    print_row("← Назад", "go-previous", "menu:manage")
+    for idx, app in enumerate(build_top_list(apps, cfg, counts), start=1):
+        print_row(f"{idx}. {app['name']}", app["icon"], f"move_menu:{app['id']}")
+
+
+def render_move_menu(
+    apps: dict[str, dict],
+    cfg: dict,
+    counts: dict[str, int],
+    target_id: str,
+    keep_selection: bool = False,
+) -> None:
+    top = build_top_list(apps, cfg, counts)
+    target_idx = next((i for i, a in enumerate(top) if a["id"] == target_id), -1)
+    if target_idx < 0:
+        render_reorder_list(apps, cfg, counts)
+        return
+
+    app = top[target_idx]
+    total = len(top)
+    pos = target_idx + 1
+    _write_header(
+        f"{pos}/{total}: {app['name']}",
+        f"Позиция {pos} из {total}. Выберите действие",
+        keep_selection=keep_selection,
+    )
+    print_row("← К списку порядка", "go-previous", "menu:reorder")
+    if target_idx > 0:
+        print_row(f"↑ Выше (→ позиция {pos - 1})", "go-up", f"move_up:{app['id']}")
+    if target_idx < total - 1:
+        print_row(f"↓ Ниже (→ позиция {pos + 1})", "go-down", f"move_down:{app['id']}")
+    if target_idx > 0:
+        print_row("⤒ В начало (→ позиция 1)", "go-top", f"move_top:{app['id']}")
+    if target_idx < total - 1:
+        print_row(f"⤓ В конец (→ позиция {total})", "go-bottom", f"move_bottom:{app['id']}")
+    if total > 1:
+        print_row("⇄ Поменять местами с…", "view-sort-ascending", f"swap_menu:{app['id']}")
+    print_row("− Убрать из TOP", "list-remove", f"remove_from_move:{app['id']}")
+
+
+def render_swap_menu(apps: dict[str, dict], cfg: dict, counts: dict[str, int], src_id: str) -> None:
+    top = build_top_list(apps, cfg, counts)
+    src_idx = next((i for i, a in enumerate(top) if a["id"] == src_id), -1)
+    if src_idx < 0:
+        render_reorder_list(apps, cfg, counts)
+        return
+
+    src = top[src_idx]
+    _write_header(f"Поменять: {src['name']}", f"Выберите позицию для обмена с #{src_idx + 1} {src['name']}")
+    print_row("← Назад", "go-previous", f"move_menu:{src_id}")
+    for idx, app in enumerate(top, start=1):
+        if app["id"] == src_id:
+            continue
+        print_row(f"{idx}. {app['name']}", app["icon"], f"swap_do:{src_id}||{app['id']}")
 
 
 def main() -> int:
@@ -596,7 +723,7 @@ def main() -> int:
         return 0
 
     if info == "menu:manage":
-        render_manage(cfg)
+        render_manage(apps, cfg)
         return 0
 
     if info == "menu:back":
@@ -607,18 +734,32 @@ def main() -> int:
         render_add_list(apps, cfg)
         return 0
 
+    if info == "menu:gui" or info == "menu:reorder":
+        _spawn_gui_manager()
+        return 0
+
     if info == "menu:top":
-        render_pick_from_top(apps, cfg, counts, "totop", "В начало")
+        render_reorder_list(apps, cfg, counts)
         return 0
 
     if info == "menu:remove":
-        render_pick_from_top(apps, cfg, counts, "remove", "Убрать")
+        render_remove_list(apps, cfg, counts)
+        return 0
+
+    if info == "menu:hidden":
+        render_hidden_list(apps, cfg)
         return 0
 
     if info == "menu:reset-hidden":
         cfg["hidden"] = []
         save_config(cfg)
-        render_main(apps, cfg, counts)
+        render_manage(apps, cfg)
+        return 0
+
+    if info == "menu:reset-order":
+        cfg["pinned"] = []
+        save_config(cfg)
+        render_manage(apps, cfg)
         return 0
 
     if info.startswith("pin:"):
@@ -629,17 +770,73 @@ def main() -> int:
                 cfg["pinned"].append(did)
             cfg["hidden"] = [x for x in cfg["hidden"] if x not in (did, app["file_name"])]
             save_config(cfg)
-        render_main(apps, cfg, counts)
+        render_add_list(apps, cfg, keep_selection=True)
         return 0
 
-    if info.startswith("totop:"):
+    if info.startswith("unhide:"):
         did = info.split(":", 1)[1]
         app = apps.get(did)
         if app:
-            cfg["pinned"] = [did] + [x for x in cfg["pinned"] if x not in (did, app["file_name"])]
             cfg["hidden"] = [x for x in cfg["hidden"] if x not in (did, app["file_name"])]
             save_config(cfg)
-        render_main(apps, cfg, counts)
+        if _hidden_apps_list(apps, cfg):
+            render_hidden_list(apps, cfg, keep_selection=True)
+        else:
+            render_manage(apps, cfg)
+        return 0
+
+    if info.startswith("move_menu:"):
+        did = info.split(":", 1)[1]
+        render_move_menu(apps, cfg, counts, did)
+        return 0
+
+    if info.startswith(("move_up:", "move_down:", "move_top:", "move_bottom:", "totop:")):
+        action, did = info.split(":", 1)
+        order = _materialize_order(apps, cfg, counts)
+        if did in order:
+            idx = order.index(did)
+            if action == "move_up" and idx > 0:
+                order[idx - 1], order[idx] = order[idx], order[idx - 1]
+            elif action == "move_down" and idx < len(order) - 1:
+                order[idx + 1], order[idx] = order[idx], order[idx + 1]
+            elif action in ("move_top", "totop") and idx > 0:
+                order.pop(idx)
+                order.insert(0, did)
+            elif action == "move_bottom" and idx < len(order) - 1:
+                order.pop(idx)
+                order.append(did)
+            _save_order(cfg, apps, order)
+        render_move_menu(apps, cfg, counts, did, keep_selection=True)
+        return 0
+
+    if info.startswith("swap_menu:"):
+        src_id = info.split(":", 1)[1]
+        render_swap_menu(apps, cfg, counts, src_id)
+        return 0
+
+    if info.startswith("swap_do:"):
+        payload = info.split(":", 1)[1]
+        if "||" in payload:
+            src_id, dst_id = payload.split("||", 1)
+            order = _materialize_order(apps, cfg, counts)
+            if src_id in order and dst_id in order:
+                i, j = order.index(src_id), order.index(dst_id)
+                order[i], order[j] = order[j], order[i]
+                _save_order(cfg, apps, order)
+        render_reorder_list(apps, cfg, counts)
+        return 0
+
+    if info.startswith("remove_from_move:"):
+        did = info.split(":", 1)[1]
+        app = apps.get(did)
+        if app:
+            cfg["pinned"] = [x for x in cfg["pinned"] if x not in (did, app["file_name"])]
+            if did not in cfg["hidden"]:
+                cfg["hidden"].append(did)
+            if app["file_name"] not in cfg["hidden"]:
+                cfg["hidden"].append(app["file_name"])
+            save_config(cfg)
+        render_reorder_list(apps, cfg, counts)
         return 0
 
     if info.startswith("remove:"):
@@ -652,7 +849,7 @@ def main() -> int:
             if app["file_name"] not in cfg["hidden"]:
                 cfg["hidden"].append(app["file_name"])
             save_config(cfg)
-        render_main(apps, cfg, counts)
+        render_remove_list(apps, cfg, counts, keep_selection=True)
         return 0
 
     render_main(apps, cfg, counts)

@@ -130,6 +130,13 @@
 
 ;; ==================== Виджеты панели ====================
 
+(defwidget launcher_control []
+  (button
+    :class "pill launcher-pill"
+    :tooltip "Приложения (Mod+D)"
+    :onclick "setsid -f ~/.config/rofi/launchers/type-7/launcher.sh </dev/null >/dev/null 2>&1"
+    (image :class "ico" :path "__USER_HOME__/.config/eww/icons/search.svg" :image-width 15 :image-height 15)))
+
 (defwidget workspaces_control []
   (eventbox
     :onscroll "if [ '{}' = 'up' ]; then niri msg action focus-workspace-up; else niri msg action focus-workspace-down; fi"
@@ -388,6 +395,7 @@
       :space-evenly false
       :spacing 6
       :valign "center"
+      (launcher_control)
       (workspaces_control)
       (brightness_control)
       (volume_control)

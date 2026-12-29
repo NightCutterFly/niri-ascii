@@ -263,6 +263,7 @@ spawn-sh-at-startup "command -v cliphist >/dev/null && wl-paste --type text --wa
 spawn-sh-at-startup "command -v cliphist >/dev/null && wl-paste --type image --watch cliphist store"
 spawn-sh-at-startup "command -v hypridle >/dev/null && hypridle"
 spawn-sh-at-startup "sleep 1 && ~/.config/eww/scripts/night-light.sh boot"
+spawn-sh-at-startup "sleep 1 && ~/.config/rofi/scripts/hud-launcher.py --daemon"
 spawn-sh-at-startup "sleep 2 && python3 ~/.config/theme-hub/app.py --daemon"
 spawn-sh-at-startup "sleep 3 && python3 ~/.config/theme-hub/gpu-switch-daemon.py --daemon"
 spawn-sh-at-startup "sleep 2 && python3 ~/.config/theme-hub/ps-button-steam.py"
