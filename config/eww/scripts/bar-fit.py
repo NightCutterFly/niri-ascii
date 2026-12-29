@@ -216,13 +216,45 @@ def get_ui_font_size() -> int:
     return 13
 
 
+def get_bar_prefs(state_path: Path | None = None) -> dict[str, str]:
+    """Читает пользовательские настройки виджетов панели из Theme Hub state.json."""
+    prefs = {
+        "bar_show_launcher": "true",
+        "bar_hover_workspaces": "false",
+        "bar_hover_brightness": "false",
+        "bar_hover_volume": "false",
+    }
+    p = state_path if state_path is not None else STATE_PATH
+    try:
+        if p.is_file():
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                for key in list(prefs.keys()):
+                    if key in d:
+                        prefs[key] = "true" if bool(d[key]) else "false"
+    except Exception:
+        pass
+    return prefs
+
+
 def compute_fit(logical_w: int, ui_font_size: int) -> tuple[str, int, int]:
+    """
+    Возвращает (bar_mode, media_limit, scale_w) с учётом логической ширины (после
+    масштабирования дисплея) и размера шрифта:
+      - full:    >= 1760
+      - medium:  1460..1759 (компактные подписи, без длинных sys_stats)
+      - compact: 1320..1459 (без текста трека и даты, узкие ползунки)
+      - tight:   <  1320    (масштаб 1.5x+ на 1080p — авто-сворачивание ползунков
+                             и рабочих столов в hover-режим, чтобы панель не выпирала)
+    """
     eff_w = logical_w * (13.0 / max(11, ui_font_size))
     if eff_w >= 1760:
         return "full", 18, 68
-    if eff_w >= 1420:
+    if eff_w >= 1460:
         return "medium", 8, 46
-    return "compact", 0, 36
+    if eff_w >= 1320:
+        return "compact", 0, 36
+    return "tight", 0, 44
 
 
 def main() -> int:
@@ -270,6 +302,7 @@ def main() -> int:
             except OSError:
                 pass
 
+    bar_prefs = get_bar_prefs()
     try:
         subprocess.run(
             [
@@ -278,6 +311,10 @@ def main() -> int:
                 f"bar_mode={bar_mode}",
                 f"media_limit={media_limit}",
                 f"scale_w={scale_w}",
+                f"bar_show_launcher={bar_prefs['bar_show_launcher']}",
+                f"bar_hover_workspaces={bar_prefs['bar_hover_workspaces']}",
+                f"bar_hover_brightness={bar_prefs['bar_hover_brightness']}",
+                f"bar_hover_volume={bar_prefs['bar_hover_volume']}",
             ],
             capture_output=True,
             timeout=2.0,

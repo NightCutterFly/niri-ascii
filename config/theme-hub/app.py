@@ -39,6 +39,7 @@ import extra_pages  # noqa: E402
 import gamepad_page  # noqa: E402
 import gpu_page  # noqa: E402
 import i18n  # noqa: E402
+import launcher_page  # noqa: E402
 import system_pages as sys_pages  # noqa: E402
 import vpn_page  # noqa: E402
 
@@ -975,6 +976,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
             ("themes", "Темы", "applications-graphics-symbolic"),
             ("wallpapers", "Обои", "preferences-desktop-wallpaper-symbolic"),
             ("layouts", "Макеты", "view-grid-symbolic"),
+            ("launcher", "Лаунчер", "system-search-symbolic"),
             ("fonts", "Шрифты", "preferences-desktop-font-symbolic"),
             ("appearance", "Стекло и окна", "preferences-system-windows-symbolic"),
             ("lock", "Экран входа", "system-lock-screen-symbolic"),
@@ -1156,6 +1158,7 @@ class ThemeHubWindow(Adw.ApplicationWindow):
             return
         builders = {
             "wallpapers": extra_pages.build_wallpapers_page,
+            "launcher": launcher_page.build_launcher_page,
             "display": extra_pages.build_wdisplays_page,
             "power": sys_pages.build_power_page,
             "gpu": gpu_page.build_gpu_page,
@@ -1504,6 +1507,53 @@ class ThemeHubWindow(Adw.ApplicationWindow):
         self.layout_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         lay_group.add(self.layout_box)
         self._populate_layout_cards()
+
+        bar_group = Adw.PreferencesGroup(
+            title="Виджеты и поведение панели Eww",
+            description="Отдельное управление кнопкой поиска и раскрытием виджетов при наведении (помогает экономить место при большом масштабе)",
+        )
+        page.add(bar_group)
+
+        bar_toggles = [
+            (
+                "bar_show_launcher",
+                "Кнопка поиска (лупа) в панели",
+                "Показывать иконку быстрого запуска лаунчера рядом с рабочими столами",
+                True,
+            ),
+            (
+                "bar_hover_workspaces",
+                "Всплывающие рабочие столы",
+                "Показывать только номер экрана и раскрывать все рабочие столы при наведении",
+                False,
+            ),
+            (
+                "bar_hover_brightness",
+                "Всплывающий ползунок яркости",
+                "Сворачивать до иконки и раскрывать ползунок при наведении",
+                False,
+            ),
+            (
+                "bar_hover_volume",
+                "Всплывающий ползунок звука",
+                "Сворачивать до иконки и раскрывать ползунок при наведении",
+                False,
+            ),
+        ]
+        for key, title, subtitle, default_val in bar_toggles:
+            sw = Adw.SwitchRow(title=title, subtitle=subtitle)
+            sw.set_active(bool(self.state.get(key, default_val)))
+
+            def _on_bar_toggle(row, _pspec, k=key):
+                if self._updating_ui:
+                    return
+                self.state[k] = bool(row.get_active())
+                engine.save_state(self.state)
+                engine.sync_bar_prefs_live(self.state)
+                self.show_toast("Настройки панели обновлены")
+
+            sw.connect("notify::active", _on_bar_toggle)
+            bar_group.add(sw)
 
         custom_lay_group = Adw.PreferencesGroup(
             title="Пользовательские и сторонние макеты",

@@ -12,7 +12,7 @@
 
 (deflisten workspaces
   :initial `[]`
-  "~/.config/eww/scripts/niri-workspaces.py")
+  "~/.config/eww/scripts/niri-workspaces.py grouped")
 
 (deflisten notif_state
   :initial `{"text":"0","alt":"none","class":"none"}`
@@ -125,6 +125,13 @@
 (defvar bar_mode "full")
 (defvar media_limit 18)
 (defvar scale_w 68)
+(defvar bar_show_launcher "true")
+(defvar bar_hover_workspaces "false")
+(defvar bar_hover_brightness "false")
+(defvar bar_hover_volume "false")
+(defvar ws_hover_out "")
+(defvar bright_hover "false")
+(defvar vol_hover "false")
 (defvar popup_rev false)
 (defvar osd_rev false)
 
@@ -132,6 +139,7 @@
 
 (defwidget launcher_control []
   (button
+    :visible {bar_show_launcher == "true"}
     :class "pill launcher-pill"
     :tooltip "Приложения (Mod+D)"
     :onclick "setsid -f ~/.config/rofi/launchers/type-7/launcher.sh </dev/null >/dev/null 2>&1"
@@ -140,64 +148,52 @@
 (defwidget workspaces_control []
   (eventbox
     :onscroll "if [ '{}' = 'up' ]; then niri msg action focus-workspace-up; else niri msg action focus-workspace-down; fi"
+    :onhoverlost "eww update ws_hover_out=''"
     (box
       :class "pill ws-pill"
       :orientation "h"
       :space-evenly false
-      :spacing 3
+      :spacing 4
       :valign "center"
-      (for ws in workspaces
-        (button
-          :class {"ws-btn" + (ws.active ? " active" : ws.occupied ? " occupied" : "") + (ws.urgent ? " urgent" : "")}
-          :tooltip "Рабочий стол ${ws.idx}"
-          :onclick "niri msg action focus-workspace ${ws.idx}"
-          (label :class "ws-idx" :text {ascii_mode == "off" ? ws.idx : (ws.active ? "▸0${ws.idx}" : (ws.occupied ? "0${ws.idx}" : "·${ws.idx}"))}))))))
+      (for out in workspaces
+        (eventbox
+          :onhover "eww update ws_hover_out='${out.output}'"
+          (box
+            :class {out.focused ? "ws-out-group focused" : "ws-out-group"}
+            :orientation "h"
+            :space-evenly false
+            :spacing 3
+            :valign "center"
+            (button
+              :visible {bar_hover_workspaces == "true" || bar_mode == "tight" || out.multi}
+              :class {"ws-screen-btn" + (out.focused ? " active" : "") + (out.urgent ? " urgent" : "")}
+              :tooltip {out.multi ? "Экран ${out.num} (${out.output}) · стол ${out.active_idx} — наведи для выбора столов" : "Рабочий стол ${out.active_idx} — наведи для всех столов"}
+              :onclick "niri msg action focus-monitor '${out.output}'"
+              (label
+                :class "ws-screen-lbl"
+                :text {out.multi ? (ascii_mode == "off" ? "${out.num}" : "[${out.num}]") : (ascii_mode == "off" ? "${out.active_idx}" : "▸0${out.active_idx}")}))
+            (revealer
+              :transition "slideright"
+              :reveal {ws_hover_out == out.output || (bar_hover_workspaces != "true" && bar_mode != "tight")}
+              :duration "180ms"
+              (box
+                :orientation "h"
+                :space-evenly false
+                :spacing 3
+                :valign "center"
+                (for ws in {out.workspaces}
+                  (button
+                    :class {"ws-btn" + (ws.active ? " active" : ws.out_active ? " out-active" : ws.occupied ? " occupied" : "") + (ws.urgent ? " urgent" : "")}
+                    :tooltip "Экран ${out.num} · Рабочий стол ${ws.idx}"
+                    :onclick "niri msg action focus-monitor '${out.output}' && niri msg action focus-workspace ${ws.idx}"
+                    (label :class "ws-idx" :text {ascii_mode == "off" ? ws.idx : (ws.active ? "▸0${ws.idx}" : (ws.occupied ? "0${ws.idx}" : "·${ws.idx}"))})))))))))))
 
 (defwidget brightness_control []
   (eventbox
     :timeout "2s"
     :onscroll "~/.config/eww/scripts/set-level.sh brightness {}"
-    (box
-      :class "pill level-pill"
-      :orientation "h"
-      :space-evenly false
-      :spacing 7
-      :valign "center"
-      (image :class "ico" :path "__USER_HOME__/.config/eww/icons/brightness.svg" :image-width 17 :image-height 17)
-      (scale
-        :class "slim-scale"
-        :width scale_w
-        :hexpand false
-        :min 1
-        :max 101
-        :round-digits 0
-        :timeout "2s"
-        :value {brightness_level == "" ? "1" : brightness_level}
-        :onchange "~/.config/eww/scripts/set-level.sh brightness {}"
-        :active true)
-      (button
-        :class "level-num-btn"
-        :tooltip "Ввести значение (или скролл по виджету)"
-        :timeout "4s"
-        :onclick "~/.config/eww/scripts/open-value-input.sh brightness"
-        (label :class "level-num" :text brightness_level))
-      (button
-        :class {night_light == "on" ? "pill-btn mini night-btn active" : "pill-btn mini night-btn"}
-        :tooltip {night_light == "on" ? "Ночной свет: ВКЛ (ЛКМ — выкл, ПКМ — авто)" : night_light == "auto" ? "Ночной свет: Авто по закату (ЛКМ — вкл сейчас)" : "Ночной свет: ВЫКЛ (ЛКМ — вкл, ПКМ — авто)"}
-        :timeout "3s"
-        :onclick "~/.config/eww/scripts/night-light.sh toggle"
-        :onrightclick "~/.config/eww/scripts/night-light.sh auto"
-        (image
-          :class "ico"
-          :path {night_light == "on" ? "__USER_HOME__/.config/eww/icons/night-light-on.svg" : "__USER_HOME__/.config/eww/icons/night-light.svg"}
-          :image-width 14
-          :image-height 14)))))
-
-;; Звук: значок = мут (ПКМ — pavucontrol), ⌄ = выбор устройства, справа микрофон
-(defwidget volume_control []
-  (eventbox
-    :timeout "2s"
-    :onscroll "~/.config/eww/scripts/set-level.sh volume {}"
+    :onhover "eww update bright_hover=true"
+    :onhoverlost "eww update bright_hover=false"
     (box
       :class "pill level-pill"
       :orientation "h"
@@ -206,7 +202,64 @@
       :valign "center"
       (button
         :class "pill-btn"
-        :tooltip "Звук: клик — мут, ПКМ — pavucontrol"
+        :tooltip "Яркость ${brightness_level}% (скролл — изменить, клик — ввести)"
+        :timeout "4s"
+        :onclick "~/.config/eww/scripts/open-value-input.sh brightness"
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/brightness.svg" :image-width 17 :image-height 17))
+      (revealer
+        :transition "slideright"
+        :reveal {bright_hover == "true" || (bar_hover_brightness != "true" && bar_mode != "tight")}
+        :duration "180ms"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 5
+          :valign "center"
+          (scale
+            :class "slim-scale"
+            :width scale_w
+            :hexpand false
+            :min 1
+            :max 101
+            :round-digits 0
+            :timeout "2s"
+            :value {brightness_level == "" ? "1" : brightness_level}
+            :onchange "~/.config/eww/scripts/set-level.sh brightness {}"
+            :active true)
+          (button
+            :class "level-num-btn"
+            :tooltip "Ввести значение (или скролл по виджету)"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/open-value-input.sh brightness"
+            (label :class "level-num" :text brightness_level))
+          (button
+            :class {night_light == "on" ? "pill-btn mini night-btn active" : "pill-btn mini night-btn"}
+            :tooltip {night_light == "on" ? "Ночной свет: ВКЛ (ЛКМ — выкл, ПКМ — авто)" : night_light == "auto" ? "Ночной свет: Авто по закату (ЛКМ — вкл сейчас)" : "Ночной свет: ВЫКЛ (ЛКМ — вкл, ПКМ — авто)"}
+            :timeout "3s"
+            :onclick "~/.config/eww/scripts/night-light.sh toggle"
+            :onrightclick "~/.config/eww/scripts/night-light.sh auto"
+            (image
+              :class "ico"
+              :path {night_light == "on" ? "__USER_HOME__/.config/eww/icons/night-light-on.svg" : "__USER_HOME__/.config/eww/icons/night-light.svg"}
+              :image-width 14
+              :image-height 14)))))))
+
+;; Звук: значок = мут (ПКМ — pavucontrol), при наведении ползунок и выбор устройства, справа микрофон
+(defwidget volume_control []
+  (eventbox
+    :timeout "2s"
+    :onscroll "~/.config/eww/scripts/set-level.sh volume {}"
+    :onhover "eww update vol_hover=true"
+    :onhoverlost "eww update vol_hover=false"
+    (box
+      :class "pill level-pill"
+      :orientation "h"
+      :space-evenly false
+      :spacing 4
+      :valign "center"
+      (button
+        :class "pill-btn"
+        :tooltip "Звук ${volume_level}%: клик — мут, ПКМ — pavucontrol, скролл — громкость"
         :timeout "4s"
         :onclick "~/.config/eww/scripts/toggle-mute.sh sink"
         :onrightclick "setsid -f pavucontrol >\"$XDG_RUNTIME_DIR/eww-pavucontrol.log\" 2>&1 </dev/null"
@@ -215,29 +268,38 @@
           :path {volume_muted == "muted" ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
           :image-width 17
           :image-height 17))
-      (scale
-        :class "slim-scale"
-        :width scale_w
-        :hexpand false
-        :min 0
-        :max 101
-        :round-digits 0
-        :timeout "2s"
-        :value {volume_level == "" ? "0" : volume_level}
-        :onchange "~/.config/eww/scripts/set-level.sh volume {}")
-      (button
-        :class "level-num-btn"
-        :tooltip "Ввести значение (или скролл по виджету)"
-        :timeout "4s"
-        :onclick "~/.config/eww/scripts/open-value-input.sh volume"
-        (label
-          :class {volume_muted == "muted" ? "level-num dim" : "level-num"}
-          :text volume_level))
-      (button
-        :class "pill-btn mini"
-        :tooltip "Выбрать устройство вывода"
-        :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >\"$XDG_RUNTIME_DIR/eww-rofi-audio.log\" 2>&1 </dev/null"
-        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/chevron.svg" :image-width 10 :image-height 10))
+      (revealer
+        :transition "slideright"
+        :reveal {vol_hover == "true" || (bar_hover_volume != "true" && bar_mode != "tight")}
+        :duration "180ms"
+        (box
+          :orientation "h"
+          :space-evenly false
+          :spacing 4
+          :valign "center"
+          (scale
+            :class "slim-scale"
+            :width scale_w
+            :hexpand false
+            :min 0
+            :max 101
+            :round-digits 0
+            :timeout "2s"
+            :value {volume_level == "" ? "0" : volume_level}
+            :onchange "~/.config/eww/scripts/set-level.sh volume {}")
+          (button
+            :class "level-num-btn"
+            :tooltip "Ввести значение (или скролл по виджету)"
+            :timeout "4s"
+            :onclick "~/.config/eww/scripts/open-value-input.sh volume"
+            (label
+              :class {volume_muted == "muted" ? "level-num dim" : "level-num"}
+              :text volume_level))
+          (button
+            :class "pill-btn mini"
+            :tooltip "Выбрать устройство вывода"
+            :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >\"$XDG_RUNTIME_DIR/eww-rofi-audio.log\" 2>&1 </dev/null"
+            (image :class "ico" :path "__USER_HOME__/.config/eww/icons/chevron.svg" :image-width 10 :image-height 10))))
       (box :class "divider")
       (button
         :class {mic_in_use == "true" && mic_muted != "muted" ? "pill-btn mic-live" : "pill-btn"}
@@ -282,7 +344,7 @@
 (defwidget sys_stats_control []
   (button
     :class "pill stats-pill"
-    :tooltip "Загрузка и температура. Клик — системный монитор"
+    :tooltip "Монитор системы · ${sys_stats}"
     :timeout "4s"
     :onclick "~/.config/eww/scripts/open-sysmon.sh"
     (box
@@ -291,7 +353,7 @@
       :spacing 5
       :valign "center"
       (image :class "ico" :path "__USER_HOME__/.config/eww/icons/stats.svg" :image-width 14 :image-height 14)
-      (label :class "stats-text" :text sys_stats))))
+      (label :visible {bar_mode == "full"} :class "stats-text" :text sys_stats))))
 
 (defwidget media_control []
   (box
@@ -384,7 +446,7 @@
 
 (defwidget bar_widget []
   (centerbox
-    :class "bar"
+    :class {bar_mode == "tight" ? "bar bar-tight" : bar_mode == "compact" ? "bar bar-compact" : "bar"}
     :orientation "h"
 
     ;; Left
@@ -415,7 +477,7 @@
         :spacing 8
         :valign "center"
         (label :class "clock" :text {ascii_mode == "off" ? formattime(EWW_TIME, "%H:%M") : "╡ ${formattime(EWW_TIME, '%H:%M')} ▪"})
-        (label :visible {bar_mode != "compact"} :class "date" :text {ascii_mode == "off" ? date_text : "${date_text} ╞"})))
+        (label :visible {bar_mode == "full" || bar_mode == "medium"} :class "date" :text {ascii_mode == "off" ? date_text : "${date_text} ╞"})))
 
     ;; Right
     (box
@@ -468,6 +530,7 @@
             :class "battery-est"
             :text {battery_estimate == "—" ? "" : battery_estimate})
           (label
+            :visible {bar_mode != "tight"}
             :class {"battery-profile " + (power_profile == "power-saver" ? "profile-eco" : power_profile == "performance" ? "profile-perf" : "profile-bal")}
             :text {ascii_mode == "off" ? (power_profile == "power-saver" ? "ECO" : power_profile == "performance" ? "PERF" : "BAL") : (power_profile == "power-saver" ? "[ECO]" : power_profile == "performance" ? "[PERF]" : "[BAL]")})
         )
@@ -494,7 +557,7 @@
 
 (defwidget taskbar_widget []
   (box
-    :class "bar win-taskbar"
+    :class {bar_mode == "tight" ? "bar win-taskbar bar-tight" : bar_mode == "compact" ? "bar win-taskbar bar-compact" : "bar win-taskbar"}
     :orientation "h"
     :space-evenly false
 
@@ -516,14 +579,15 @@
         (image :class "ico" :path "__USER_HOME__/.config/eww/icons/power.svg" :image-width 17 :image-height 17))
 
       (button
+        :visible {bar_show_launcher == "true"}
         :class "win-start-btn"
-        :tooltip "Пуск — приложения (Mod+D)"
+        :tooltip "Приложения (Mod+D)"
         :onclick "setsid -f ~/.config/rofi/launchers/type-7/launcher.sh </dev/null >/dev/null 2>&1"
-        (label :class "win-start-icon" :text "⊞"))
+        (image :class "ico" :path "__USER_HOME__/.config/eww/icons/search.svg" :image-width 15 :image-height 15))
 
-      (box :class "win-sep")
+      (box :visible {bar_mode != "tight"} :class "win-sep")
       (workspaces_control)
-      (box :class "win-sep")
+      (box :visible {bar_mode != "tight"} :class "win-sep")
       (media_control))
 
     ;; Центр: свободное пространство панели задач (гибкий распор без сжатия краёв)

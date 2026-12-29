@@ -732,11 +732,117 @@ def write_extended_niri_settings(st: dict) -> tuple[bool, str]:
     return True, "OK"
 
 
+def classify_outputs_for_mode(outputs: list[dict]) -> tuple[dict | None, list[dict]]:
+    """Делит мониторы на встроенный (eDP/LVDS/DSI) и внешние."""
+    builtin = None
+    externals: list[dict] = []
+    for o in outputs:
+        nm = str(o.get("name") or "")
+        if builtin is None and nm.startswith(("eDP-", "LVDS-", "DSI-")):
+            builtin = o
+        else:
+            externals.append(o)
+    return builtin, externals
+
+
+def compute_display_mode_plan(mode: str, outputs: list[dict]) -> tuple[bool, str, list[dict]]:
+    """
+    Строит план конфигурации мониторов для режимов как в Windows (Win+P):
+      - internal:  только встроенный экран ноутбука
+      - external:  только внешний экран(ы)
+      - extend:    расширить (все экраны в ряд от x=0, y=0)
+      - duplicate: все экраны активны (для запуска wl-mirror поверх внешнего)
+    Возвращает (ok, error_or_msg, new_outputs).
+    """
+    if not outputs:
+        return False, "Не найдено ни одного монитора", []
+    cloned = [dict(o) for o in outputs]
+    builtin, externals = classify_outputs_for_mode(cloned)
+
+    if mode == "internal":
+        if builtin is None:
+            return False, "Встроенный дисплей ноутбука (eDP/LVDS/DSI) не найден", cloned
+        for o in cloned:
+            o["enabled"] = (o is builtin)
+            o["x"] = 0
+            o["y"] = 0
+            o["auto_pos"] = False
+        return True, "OK", cloned
+
+    if mode == "external":
+        if not externals:
+            return False, "Внешний монитор не подключён", cloned
+        x_cur = 0
+        for o in cloned:
+            if o is builtin:
+                o["enabled"] = False
+            else:
+                o["enabled"] = True
+                o["x"] = x_cur
+                o["y"] = 0
+                o["auto_pos"] = False
+                lw, _ = _logical_size_for(o.get("current_res", "1920x1080"), o.get("scale", 1.0), o.get("transform", "normal"))
+                x_cur += int(o.get("logical_w") or lw)
+        return True, "OK", cloned
+
+    if mode in ("extend", "duplicate"):
+        ordered = ([builtin] if builtin is not None else []) + externals
+        x_cur = 0
+        for o in ordered:
+            o["enabled"] = True
+            o["x"] = x_cur
+            o["y"] = 0
+            o["auto_pos"] = False
+            lw, _ = _logical_size_for(o.get("current_res", "1920x1080"), o.get("scale", 1.0), o.get("transform", "normal"))
+            x_cur += int(o.get("logical_w") or lw)
+        return True, "OK", cloned
+
+    return False, f"Неизвестный режим: {mode}", cloned
+
+
+def stop_wl_mirror() -> None:
+    if shutil.which("pkill"):
+        try:
+            subprocess.run(["pkill", "-x", "wl-mirror"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.5)
+        except Exception:
+            pass
+
+
+def start_wl_mirror(src_output: str, dst_output: str) -> tuple[bool, str]:
+    """Запускает зеркалирование src_output -> dst_output через wl-mirror (требуется для Niri)."""
+    if not shutil.which("wl-mirror"):
+        return (
+            False,
+            "Для дублирования экрана в Niri требуется пакет wl-mirror (установите: sudo pacman -S wl-mirror)",
+        )
+    stop_wl_mirror()
+    sp.spawn_bg(["wl-mirror", "--fullscreen-output", dst_output, src_output])
+    return True, "OK"
+
+
 def build_wdisplays_page(win) -> Adw.PreferencesPage:
     page = Adw.PreferencesPage(title="Дисплей", icon_name="video-display-symbolic")
     st = sp.load_sys_state()
     outputs = parse_niri_outputs_full()
     updating = [False]
+
+    # 0. Режимы отображения как в Windows (Win+P)
+    proj_group = Adw.PreferencesGroup(
+        title="Режим отображения (как Win+P)",
+        description="Быстрое переключение между экраном ноутбука и внешним монитором",
+    )
+    page.add(proj_group)
+
+    proj_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+    proj_row.set_margin_top(4)
+    proj_row.set_margin_bottom(4)
+    btn_internal = Gtk.Button(label="Только экран ПК")
+    btn_extend = Gtk.Button(label="Расширить")
+    btn_external = Gtk.Button(label="Только внешний")
+    btn_duplicate = Gtk.Button(label="Дублировать")
+    for b in (btn_internal, btn_extend, btn_external, btn_duplicate):
+        proj_row.append(b)
+    proj_group.add(proj_row)
 
     # 1. Схема мониторов
     canvas_group = Adw.PreferencesGroup(
@@ -1000,6 +1106,55 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
 
         dlg = DisplayConfirmDialog(win, _keep, _revert)
         dlg.present()
+
+    def _on_projection_mode(mode: str):
+        if mode == "duplicate" and not shutil.which("wl-mirror"):
+            win.show_toast("Для дублирования экрана установите wl-mirror: sudo pacman -S wl-mirror")
+            return
+        ok_plan, msg_plan, planned = compute_display_mode_plan(mode, outputs)
+        if not ok_plan:
+            win.show_toast(msg_plan)
+            return
+        prev_snapshot = parse_niri_outputs_full()
+        stop_wl_mirror()
+        outputs.clear()
+        outputs.extend(planned)
+        canvas.outputs = outputs
+        _sync_controls()
+        _apply_live_niri(outputs)
+
+        def _after_keep():
+            ok_s, msg_s = save_outputs_to_settings_kdl(st, outputs)
+            if ok_s:
+                _apply_live_niri(outputs)
+                if mode == "duplicate":
+                    bi, exts = classify_outputs_for_mode(outputs)
+                    if bi is not None and exts:
+                        ok_m, msg_m = start_wl_mirror(bi["name"], exts[0]["name"])
+                        if not ok_m:
+                            win.show_toast(msg_m)
+                            return
+                _sync_controls()
+                win.show_toast("Режим отображения сохранён")
+            else:
+                win.show_toast(f"Ошибка KDL: {msg_s[:80]}")
+
+        def _after_revert():
+            stop_wl_mirror()
+            _apply_live_niri(prev_snapshot)
+            outputs.clear()
+            outputs.extend(prev_snapshot)
+            canvas.outputs = outputs
+            _sync_controls()
+            win.show_toast("Возвращены предыдущие настройки экрана")
+
+        dlg = DisplayConfirmDialog(win, _after_keep, _after_revert)
+        dlg.present()
+
+    btn_internal.connect("clicked", lambda *_: _on_projection_mode("internal"))
+    btn_extend.connect("clicked", lambda *_: _on_projection_mode("extend"))
+    btn_external.connect("clicked", lambda *_: _on_projection_mode("external"))
+    btn_duplicate.connect("clicked", lambda *_: _on_projection_mode("duplicate"))
 
     def _on_custom_mode(*_):
         o = _cur_out()

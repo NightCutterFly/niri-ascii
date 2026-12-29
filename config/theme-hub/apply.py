@@ -75,7 +75,30 @@ DEFAULT_STATE = {
     "anim_speed": 1.0,
     "apply_theme_wallpaper": True,
     "apply_layout_defaults": True,
+    "bar_show_launcher": True,
+    "bar_hover_workspaces": False,
+    "bar_hover_brightness": False,
+    "bar_hover_volume": False,
+    "launcher_mode": "hud",
+    "launcher_rofi_preset": "type-7/style-1.rasi",
+    "launcher_custom_file": "",
 }
+
+
+def sync_bar_prefs_live(st: dict) -> None:
+    """Мгновенно применяет настройки видимости и hover-режима виджетов панели Eww."""
+    if not shutil.which("eww"):
+        return
+    vals = [
+        f"bar_show_launcher={'true' if st.get('bar_show_launcher', True) else 'false'}",
+        f"bar_hover_workspaces={'true' if st.get('bar_hover_workspaces', False) else 'false'}",
+        f"bar_hover_brightness={'true' if st.get('bar_hover_brightness', False) else 'false'}",
+        f"bar_hover_volume={'true' if st.get('bar_hover_volume', False) else 'false'}",
+    ]
+    try:
+        subprocess.run(["eww", "update", *vals], capture_output=True, timeout=2.0)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 HEX_RE = re.compile(r"^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
