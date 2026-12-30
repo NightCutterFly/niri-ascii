@@ -407,6 +407,55 @@ def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:8]}"
 
 
+def _raw_entry_key(entry) -> str:
+    if isinstance(entry, dict) and entry.get("type") == "folder":
+        return f"folder:{entry['id']}"
+    return f"app:{entry}" if isinstance(entry, str) else f"app:{entry.get('id', '')}"
+
+
+def move_item_relative(raw_list: list, key: str, delta: int, valid_app_ids: set[str]) -> bool:
+    """
+    Меняет элемент с ключом `key` местами с соседним *видимым* элементом в `raw_list`,
+    пропуская удалённые/невалидные .desktop ID, чтобы ↑/↓ никогда не «залипали».
+    """
+    if delta == 0:
+        return False
+    visible_indices = [
+        i for i, x in enumerate(raw_list)
+        if (isinstance(x, dict) and x.get("type") == "folder")
+        or (isinstance(x, str) and x in valid_app_ids)
+    ]
+    visible_keys = [_raw_entry_key(raw_list[i]) for i in visible_indices]
+    if key not in visible_keys:
+        return False
+    pos = visible_keys.index(key)
+    target_pos = pos + delta
+    if not (0 <= target_pos < len(visible_indices)):
+        return False
+    i1 = visible_indices[pos]
+    i2 = visible_indices[target_pos]
+    raw_list[i1], raw_list[i2] = raw_list[i2], raw_list[i1]
+    return True
+
+
+def unhide_app_in_state(did: str, file_name: str, cfg: dict, ui: dict) -> None:
+    """Снимает флаг скрытия с приложения и возвращает его в кастомный top_items, если его там нет."""
+    cfg["hidden"] = [x for x in cfg.get("hidden", []) if x not in (did, file_name)]
+    top_items = ui.get("top_items")
+    if isinstance(top_items, list):
+        present = False
+        for entry in top_items:
+            if isinstance(entry, str) and entry in (did, file_name):
+                present = True
+                break
+            if isinstance(entry, dict) and entry.get("type") == "folder":
+                if any(isinstance(sub, str) and sub in (did, file_name) for sub in entry.get("items", [])):
+                    present = True
+                    break
+        if not present:
+            top_items.append(did)
+
+
 class HudLauncherWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, daemon_mode: bool = False):
         super().__init__(application=app, title="HUD Launcher")
@@ -433,8 +482,10 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self._syncing_controls = False
         self._active_folder_id: str | None = None
         self._drag_src_key: str | None = None
+        self._drag_kind: str | None = None
         self._visible_entries: list[dict] = []
         self._item_buttons: list[Gtk.Button] = []
+        self._key_widgets: dict[str, Gtk.Widget] = {}
         self._selected_idx = 0
         self._first_item_btn: Gtk.Button | None = None
         self._tab_buttons: dict[str, Gtk.ToggleButton] = {}
@@ -756,10 +807,11 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                 drag = Gtk.DragSource()
                 drag.set_actions(Gdk.DragAction.MOVE)
                 drag.connect("prepare", self._on_tab_drag_prepare, tid)
+                drag.connect("drag-end", self._on_drag_end)
                 btn.add_controller(drag)
 
                 drop = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
-                drop.connect("motion", self._on_drop_motion, btn)
+                drop.connect("motion", self._on_drop_motion, btn, "tab")
                 drop.connect("leave", self._on_drop_leave, btn)
                 drop.connect("drop", self._on_tab_drop, tid, btn)
                 btn.add_controller(drop)
@@ -777,6 +829,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             self._syncing_controls = False
 
     def _on_tab_drag_prepare(self, _src, _x, _y, tid: str):
+        self._drag_kind = "tab"
         return Gdk.ContentProvider.new_for_value(f"tab:{tid}")
 
     def _on_tab_drop(self, _target, value, _x, _y, dst_tid: str, widget: Gtk.Widget):
@@ -957,6 +1010,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         if btn.get_active():
             self.ui["tab"] = tab
             self._active_folder_id = None
+            self._selected_idx = 0
             _save_ui_state(self.ui)
             self._sync_controls()
             self._render()
@@ -980,7 +1034,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
 
     def _on_edit_toggled(self, btn: Gtk.ToggleButton) -> None:
         self.edit_mode = btn.get_active()
-        self._render()
+        self._render(preserve_scroll=True)
         if not self.edit_mode:
             GLib.idle_add(self._focus_search)
 
@@ -995,8 +1049,11 @@ class HudLauncherWindow(Adw.ApplicationWindow):
 
     def _open_folder(self, folder_id: str) -> None:
         self._active_folder_id = folder_id
-        self.search_entry.set_text("")
-        self._render()
+        self._selected_idx = 0
+        if self.search_entry.get_text():
+            self.search_entry.set_text("")
+        else:
+            self._render()
 
     def _on_close_folder(self, _btn) -> None:
         self._active_folder_id = None
@@ -1078,7 +1135,8 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             and not self.search_entry.get_text().strip()
         )
 
-    def _render(self) -> None:
+    def _render(self, preserve_scroll: bool = False, keep_visible_key: str | None = None) -> None:
+        saved_v = self.scroll.get_vadjustment().get_value() if preserve_scroll else 0.0
         hidden_count = len(top_apps._hidden_apps_list(self.apps, self.cfg))
         if "hidden" in self._tab_buttons:
             self._tab_buttons["hidden"].set_label(f"Скрытые ({hidden_count})" if hidden_count else "Скрытые")
@@ -1129,10 +1187,38 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             self.scroll.set_child(lbl)
             return
 
+        self._key_widgets = {}
         if self._tab_cfg()["view"] == "grid":
             self._render_grid(entries)
         else:
             self._render_list(entries)
+
+        if preserve_scroll:
+            self._restore_scroll(saved_v, keep_visible_key)
+
+    def _restore_scroll(self, saved_v: float, keep_visible_key: str | None = None) -> None:
+        def _do():
+            adj = self.scroll.get_vadjustment()
+            max_v = max(0.0, adj.get_upper() - adj.get_page_size())
+            target_v = min(max(0.0, saved_v), max_v)
+            if keep_visible_key and keep_visible_key in self._key_widgets:
+                content = self.scroll.get_child()
+                w = self._key_widgets[keep_visible_key]
+                if content is not None:
+                    res = w.compute_bounds(content)
+                    if res and res[0]:
+                        b = res[1]
+                        top = b.get_y()
+                        bottom = top + b.get_height()
+                        page = adj.get_page_size()
+                        if top < target_v:
+                            target_v = max(0.0, top - 6)
+                        elif bottom > target_v + page:
+                            target_v = min(max_v, bottom - page + 6)
+            adj.set_value(target_v)
+            return False
+
+        GLib.idle_add(_do)
 
     def _attach_dnd(self, widget: Gtk.Widget, key: str, icon_name: str) -> None:
         if not self._can_drag():
@@ -1145,7 +1231,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         widget.add_controller(drag)
 
         drop = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
-        drop.connect("motion", self._on_drop_motion, widget)
+        drop.connect("motion", self._on_drop_motion, widget, "item")
         drop.connect("leave", self._on_drop_leave, widget)
         drop.connect("drop", self._on_drop, key, widget)
         widget.add_controller(drop)
@@ -1216,7 +1302,9 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                     act_box.append(ab)
                 overlay.add_overlay(act_box)
 
-            self._attach_dnd(overlay, self._entry_key(entry), icon_name)
+            key = self._entry_key(entry)
+            self._key_widgets[key] = overlay
+            self._attach_dnd(overlay, key, icon_name)
             flow.insert(overlay, -1)
 
         self.scroll.set_child(flow)
@@ -1299,7 +1387,9 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                 if ab:
                     outer.append(ab)
 
-            self._attach_dnd(outer, self._entry_key(entry), icon_name)
+            key = self._entry_key(entry)
+            self._key_widgets[key] = row
+            self._attach_dnd(outer, key, icon_name)
             row.set_child(outer)
             listbox.append(row)
 
@@ -1373,6 +1463,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
     # ---- Drag-and-drop ----
     def _on_drag_prepare(self, _src, _x, _y, key: str):
         self._drag_src_key = key
+        self._drag_kind = "item"
         return Gdk.ContentProvider.new_for_value(key)
 
     def _on_drag_begin(self, src, _drag, icon_name: str):
@@ -1383,8 +1474,11 @@ class HudLauncherWindow(Adw.ApplicationWindow):
 
     def _on_drag_end(self, _src, _drag, _delete):
         self._drag_src_key = None
+        self._drag_kind = None
 
-    def _on_drop_motion(self, _target, _x, _y, widget: Gtk.Widget):
+    def _on_drop_motion(self, _target, _x, _y, widget: Gtk.Widget, expect_kind: str = "item"):
+        if self._drag_kind is not None and self._drag_kind != expect_kind:
+            return Gdk.DragAction(0)
         widget.add_css_class("hud-drop-active")
         return Gdk.DragAction.MOVE
 
@@ -1394,7 +1488,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
     def _on_drop(self, _target, value, _x, _y, dst_key: str, widget: Gtk.Widget):
         widget.remove_css_class("hud-drop-active")
         src_key = str(value) if value else self._drag_src_key
-        if not src_key or src_key == dst_key:
+        if not src_key or src_key.startswith("tab:") or src_key == dst_key:
             return False
         raw_list = self._current_container_list()
         if raw_list is None:
@@ -1407,22 +1501,16 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         item = raw_list.pop(src_idx)
         raw_list.insert(dst_idx, item)
         self._save_all()
-        self._render()
+        self._render(preserve_scroll=True, keep_visible_key=src_key)
         return True
 
     def _on_move_rel(self, _btn, key: str, delta: int) -> None:
         raw_list = self._current_container_list()
         if raw_list is None:
             return
-        keys = [self._entry_key(x) for x in raw_list]
-        if key not in keys:
-            return
-        idx = keys.index(key)
-        new_idx = idx + delta
-        if 0 <= new_idx < len(raw_list):
-            raw_list[idx], raw_list[new_idx] = raw_list[new_idx], raw_list[idx]
+        if move_item_relative(raw_list, key, delta, set(self.apps.keys())):
             self._save_all()
-            self._render()
+            self._render(preserve_scroll=True, keep_visible_key=key)
 
     # ---- Операции с приложениями ----
     def _on_add_app_to_top(self, _btn, did: str) -> None:
@@ -1435,7 +1523,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self.cfg["hidden"] = [x for x in self.cfg.get("hidden", []) if x not in (did, app["file_name"])]
         self._save_all()
         self._toast(f"Добавлено в TOP: {app['name']}")
-        self._render()
+        self._render(preserve_scroll=True)
 
     def _on_remove_top_app(self, _btn, did: str) -> None:
         app = self.apps.get(did)
@@ -1454,7 +1542,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         top_apps.save_config(self.cfg)
         _save_ui_state(self.ui)
         self._toast(f"Скрыто: {app['name']}")
-        self._render()
+        self._render(preserve_scroll=True)
 
     def _on_remove_from_container(self, _btn, did: str) -> None:
         raw_list = self._current_container_list()
@@ -1466,16 +1554,17 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self._save_all()
         if app:
             self._toast(f"Убрано: {app['name']}")
-        self._render()
+        self._render(preserve_scroll=True)
 
     def _on_unhide_app(self, _btn, did: str) -> None:
         app = self.apps.get(did)
         if not app:
             return
-        self.cfg["hidden"] = [x for x in self.cfg.get("hidden", []) if x not in (did, app["file_name"])]
+        unhide_app_in_state(did, app["file_name"], self.cfg, self.ui)
+        self._save_all()
         top_apps.save_config(self.cfg)
         self._toast(f"Возвращено: {app['name']}")
-        self._render()
+        self._render(preserve_scroll=True)
 
     def _on_restore_all_hidden(self, _btn) -> None:
         self.cfg["hidden"] = []
@@ -1650,7 +1739,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                         "items": [],
                     })
             self._save_all()
-            self._render()
+            self._render(preserve_scroll=True)
             win.close()
 
         ok_b.connect("clicked", _commit)
@@ -1685,7 +1774,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         if self._active_folder_id == folder_id:
             self._active_folder_id = None
         self._save_all()
-        self._render()
+        self._render(preserve_scroll=True)
         self._toast("Папка удалена")
 
     def _on_pick_add_app(self, _btn) -> None:
@@ -1734,7 +1823,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                     if self.ui["tab"] == "top" and not self._active_folder_id:
                         self.cfg["hidden"] = [x for x in self.cfg.get("hidden", []) if x not in (did, fname)]
                     self._save_all()
-                    self._render()
+                    self._render(preserve_scroll=True)
                     # Удаляем только эту строку, чтобы позиция прокрутки не сбрасывалась
                     adj = sc.get_vadjustment()
                     saved_pos = adj.get_value()
@@ -1878,6 +1967,7 @@ class HudLauncherApp(Adw.Application):
                 pass
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             srv.bind(SOCK_PATH)
+            os.chmod(SOCK_PATH, 0o600)
             srv.listen(8)
             srv.setblocking(False)
             self._ipc_sock = srv

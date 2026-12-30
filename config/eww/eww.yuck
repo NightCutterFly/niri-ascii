@@ -244,73 +244,78 @@
               :image-width 14
               :image-height 14)))))))
 
-;; Звук: значок = мут (ПКМ — pavucontrol), при наведении ползунок и выбор устройства, справа микрофон
+;; Звук: значок = мут (ПКМ — pavucontrol), при наведении ползунок и выбор устройства, справа микрофон (отдельно от hover звука)
 (defwidget volume_control []
-  (eventbox
-    :timeout "2s"
-    :onscroll "~/.config/eww/scripts/set-level.sh volume {}"
-    :onhover "eww update vol_hover=true"
-    :onhoverlost "eww update vol_hover=false"
-    (box
-      :class "pill level-pill"
-      :orientation "h"
-      :space-evenly false
-      :spacing 4
-      :valign "center"
-      (button
-        :class "pill-btn"
-        :tooltip "Звук ${volume_level}%: клик — мут, ПКМ — pavucontrol, скролл — громкость"
-        :timeout "4s"
-        :onclick "~/.config/eww/scripts/toggle-mute.sh sink"
-        :onrightclick "setsid -f pavucontrol >\"$XDG_RUNTIME_DIR/eww-pavucontrol.log\" 2>&1 </dev/null"
-        (image
-          :class "ico"
-          :path {volume_muted == "muted" ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
-          :image-width 17
-          :image-height 17))
-      (revealer
-        :transition "slideright"
-        :reveal {vol_hover == "true" || (bar_hover_volume != "true" && bar_mode != "tight")}
-        :duration "180ms"
-        (box
-          :orientation "h"
-          :space-evenly false
-          :spacing 4
-          :valign "center"
-          (scale
-            :class "slim-scale"
-            :width scale_w
-            :hexpand false
-            :min 0
-            :max 101
-            :round-digits 0
-            :timeout "2s"
-            :value {volume_level == "" ? "0" : volume_level}
-            :onchange "~/.config/eww/scripts/set-level.sh volume {}")
-          (button
-            :class "level-num-btn"
-            :tooltip "Ввести значение (или скролл по виджету)"
-            :timeout "4s"
-            :onclick "~/.config/eww/scripts/open-value-input.sh volume"
-            (label
-              :class {volume_muted == "muted" ? "level-num dim" : "level-num"}
-              :text volume_level))
-          (button
-            :class "pill-btn mini"
-            :tooltip "Выбрать устройство вывода"
-            :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >\"$XDG_RUNTIME_DIR/eww-rofi-audio.log\" 2>&1 </dev/null"
-            (image :class "ico" :path "__USER_HOME__/.config/eww/icons/chevron.svg" :image-width 10 :image-height 10))))
-      (box :class "divider")
-      (button
-        :class {mic_in_use == "true" && mic_muted != "muted" ? "pill-btn mic-live" : "pill-btn"}
-        :tooltip {mic_in_use == "true" ? "Микрофон сейчас используется! Клик — мут" : "Микрофон: клик — мут"}
-        :timeout "4s"
-        :onclick "~/.config/eww/scripts/toggle-mute.sh source"
-        (image
-          :class "ico"
-          :path {mic_muted == "muted" ? "__USER_HOME__/.config/eww/icons/mic-muted.svg" : "__USER_HOME__/.config/eww/icons/mic.svg"}
-          :image-width 17
-          :image-height 17)))))
+  (box
+    :class "pill level-pill"
+    :orientation "h"
+    :space-evenly false
+    :spacing 4
+    :valign "center"
+    (eventbox
+      :timeout "2s"
+      :onscroll "~/.config/eww/scripts/set-level.sh volume {}"
+      :onhover "eww update vol_hover=true"
+      :onhoverlost "eww update vol_hover=false"
+      (box
+        :orientation "h"
+        :space-evenly false
+        :spacing 4
+        :valign "center"
+        (button
+          :class "pill-btn"
+          :tooltip "Звук ${volume_level}%: клик — мут, ПКМ — pavucontrol, скролл — громкость"
+          :timeout "4s"
+          :onclick "~/.config/eww/scripts/toggle-mute.sh sink"
+          :onrightclick "setsid -f pavucontrol >\"$XDG_RUNTIME_DIR/eww-pavucontrol.log\" 2>&1 </dev/null"
+          (image
+            :class "ico"
+            :path {volume_muted == "muted" ? "__USER_HOME__/.config/eww/icons/audio-muted.svg" : "__USER_HOME__/.config/eww/icons/audio.svg"}
+            :image-width 17
+            :image-height 17))
+        (revealer
+          :transition "slideright"
+          :reveal {vol_hover == "true" || (bar_hover_volume != "true" && bar_mode != "tight")}
+          :duration "180ms"
+          (box
+            :orientation "h"
+            :space-evenly false
+            :spacing 4
+            :valign "center"
+            (scale
+              :class "slim-scale"
+              :width scale_w
+              :hexpand false
+              :min 0
+              :max 101
+              :round-digits 0
+              :timeout "2s"
+              :value {volume_level == "" ? "0" : volume_level}
+              :onchange "~/.config/eww/scripts/set-level.sh volume {}")
+            (button
+              :class "level-num-btn"
+              :tooltip "Ввести значение (или скролл по виджету)"
+              :timeout "4s"
+              :onclick "~/.config/eww/scripts/open-value-input.sh volume"
+              (label
+                :class {volume_muted == "muted" ? "level-num dim" : "level-num"}
+                :text volume_level))
+            (button
+              :class "pill-btn mini"
+              :tooltip "Выбрать устройство вывода"
+              :onclick "setsid -f ~/.config/eww/scripts/rofi-audio.sh >\"$XDG_RUNTIME_DIR/eww-rofi-audio.log\" 2>&1 </dev/null"
+              (image :class "ico" :path "__USER_HOME__/.config/eww/icons/chevron.svg" :image-width 10 :image-height 10))))))
+    (box :class "divider")
+    (button
+      :class {mic_in_use == "true" && mic_muted != "muted" ? "pill-btn mic-live" : "pill-btn"}
+      :tooltip {mic_in_use == "true" ? "Микрофон сейчас используется! Клик — мут" : "Микрофон: клик — мут"}
+      :timeout "4s"
+      :onclick "~/.config/eww/scripts/toggle-mute.sh source"
+      (image
+        :class "ico"
+        :path {mic_muted == "muted" ? "__USER_HOME__/.config/eww/icons/mic-muted.svg" : "__USER_HOME__/.config/eww/icons/mic.svg"}
+        :image-width 17
+        :image-height 17))))
 
 (defwidget net_control []
   (box
