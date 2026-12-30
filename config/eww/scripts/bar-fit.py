@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import glob
 import json
 import os
@@ -283,22 +284,49 @@ def main() -> int:
 
     if reopen and not restarted:
         CACHE_EWW.mkdir(parents=True, exist_ok=True)
+        reopen_lock_path = CACHE_EWW / "bar-fit-reopen.lock"
+        lock_fd = open(reopen_lock_path, "w", encoding="utf-8")
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            lock_fd.close()
+            return 0
         try:
             LOCK_PATH.write_text(str(os.getpid()), encoding="utf-8")
-            ping = subprocess.run(["eww", "ping"], capture_output=True, timeout=1.5)
-            if ping.returncode == 0:
-                subprocess.run(["eww", "close", "bar"], capture_output=True, timeout=2.0)
-                time.sleep(0.15)
-                subprocess.run(["eww", "open", "bar"], capture_output=True, timeout=4.0)
-            else:
-                start_sh = CFG / "eww" / "start.sh"
-                if start_sh.is_file():
-                    subprocess.run([str(start_sh)], capture_output=True, timeout=6.0)
+            # Полный перезапуск демона необходим после смены scale в Niri:
+            # `eww close/open bar` не сбрасывает закэшированный размер GdkMonitor.
+            subprocess.run(["eww", "kill"], capture_output=True, timeout=2.0)
+            for _ in range(25):
+                if not _pids_by_comm("eww"):
+                    break
+                time.sleep(0.03)
+            for pid in _pids_by_comm("eww"):
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            for _ in range(15):
+                if not _pids_by_comm("eww"):
+                    break
+                time.sleep(0.03)
+            runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+            for sock in runtime_dir.glob("eww-server_*"):
+                try:
+                    sock.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            start_sh = CFG / "eww" / "start.sh"
+            if start_sh.is_file():
+                subprocess.run([str(start_sh)], capture_output=True, timeout=8.0)
         except (OSError, subprocess.SubprocessError):
             pass
         finally:
             try:
                 LOCK_PATH.unlink(missing_ok=True)
+            except OSError:
+                pass
+            try:
+                lock_fd.close()
             except OSError:
                 pass
 

@@ -45,18 +45,32 @@ tooltip {
   padding: 3px 4px 2px 4px;
 }
 
+.bar.bar-tight label {
+  font-size: 11px;
+}
+
+.bar.bar-tight .clock {
+  font-size: 12px;
+}
+
 .bar.bar-tight .pill {
   padding: 0 2px;
-  min-height: 26px;
+  min-height: 24px;
 }
 
 .bar.bar-tight button.pill {
-  padding: 0 5px;
+  padding: 0 4px;
 }
 
 .bar.bar-tight .pill-btn {
-  min-width: 22px;
-  min-height: 22px;
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.bar.bar-tight .ws-screen-btn {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0 4px;
 }
 
 button.launcher-pill {

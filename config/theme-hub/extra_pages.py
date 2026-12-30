@@ -1091,7 +1091,7 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
                 else:
                     sp.run_cmd(["niri", "msg", "output", nm, "vrr", "on" if o["vrr_mode"] == "on" else "off"], timeout=2.0)
         # Переоткрываем bar в Eww после изменения масштаба/разрешения, чтобы wlr-layer-shell пересчитал ширину
-        sp.spawn_bg(["bash", "-c", "sleep 0.35 && python3 ~/.config/eww/scripts/bar-fit.py --sync-monitor --reopen"])
+        sp.spawn_bg(["bash", "-c", "sleep 0.65 && python3 ~/.config/eww/scripts/bar-fit.py --sync-monitor --reopen"])
 
     def _on_apply_clicked(*_):
         if not outputs:

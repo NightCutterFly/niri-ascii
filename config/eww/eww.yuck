@@ -368,6 +368,7 @@
     :spacing 2
     :valign "center"
     (button
+      :visible {bar_mode != "tight"}
       :class "pill-btn mini"
       :tooltip "Предыдущий трек"
       :timeout "3s"
@@ -384,6 +385,7 @@
         :image-width 13
         :image-height 13))
     (button
+      :visible {bar_mode != "tight"}
       :class "pill-btn mini"
       :tooltip "Следующий трек"
       :timeout "3s"
@@ -407,7 +409,7 @@
           :image-width 13
           :image-height 13)
         (label
-          :visible {ascii_mode != "off" && media_eq != "" && media_status == "Playing" && media_muted != "true"}
+          :visible {bar_mode != "tight" && ascii_mode != "off" && media_eq != "" && media_status == "Playing" && media_muted != "true"}
           :class "media-eq"
           :text media_eq)
         (label
@@ -417,7 +419,7 @@
           :truncate true
           :text {media_label == "" ? "" : media_label})
         (label
-          :visible {media_count != "" && media_count != "0" && media_count != "1"}
+          :visible {bar_mode != "tight" && media_count != "" && media_count != "0" && media_count != "1"}
           :class "media-count"
           :text media_count)
         (image
