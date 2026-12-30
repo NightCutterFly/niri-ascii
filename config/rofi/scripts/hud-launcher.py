@@ -377,6 +377,47 @@ list > row {{
     opacity: 0.65;
     min-width: 18px;
 }}
+.hud-row-marker {{
+    font-family: monospace;
+    font-size: 12px;
+    font-weight: 700;
+    min-width: 14px;
+    opacity: 0.45;
+}}
+.hud-list-row.hud-selected .hud-row-marker {{
+    color: {c["selected-fg"]};
+    opacity: 1.0;
+}}
+.hud-drag-grip {{
+    font-family: monospace;
+    font-size: 13px;
+    min-width: 14px;
+    opacity: 0.55;
+}}
+.hud-kbd-badge {{
+    font-family: monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background-color: {c["bg-alt-glass"]};
+    border: 1px solid {c["line"]};
+    color: {c["dim"]};
+}}
+.hud-list-row.hud-selected .hud-kbd-badge {{
+    background-color: rgba(0, 0, 0, 0.22);
+    border-color: rgba(0, 0, 0, 0.25);
+    color: {c["selected-fg"]};
+}}
+.hud-enter-badge {{
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background-color: rgba(0, 0, 0, 0.22);
+    color: {c["selected-fg"]};
+}}
 .hud-footer-note {{
     font-size: 11px;
     color: {c["dim"]};
@@ -444,6 +485,19 @@ def _cleanup_pid() -> None:
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:8]}"
+
+
+def compute_autoscroll_velocity(y: float, height: float, edge_px: float = 54.0, max_step: float = 14.0) -> float:
+    """Возвращает шаг прокрутки (px/тик) при перетаскивании у верхнего/нижнего края списка."""
+    if height <= 0 or edge_px <= 0:
+        return 0.0
+    if y < edge_px:
+        ratio = (edge_px - max(0.0, y)) / edge_px
+        return -max(2.0, max_step * ratio)
+    if y > height - edge_px:
+        ratio = (min(height, y) - (height - edge_px)) / edge_px
+        return max(2.0, max_step * ratio)
+    return 0.0
 
 
 def _raw_entry_key(entry) -> str:
@@ -524,7 +578,12 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self._drag_kind: str | None = None
         self._visible_entries: list[dict] = []
         self._item_buttons: list[Gtk.Button] = []
+        self._row_markers: list[Gtk.Label] = []
+        self._enter_badges: list[Gtk.Label] = []
         self._key_widgets: dict[str, Gtk.Widget] = {}
+        self._scroll_tick_id = 0
+        self._autoscroll_id = 0
+        self._autoscroll_vel = 0.0
         self._selected_idx = 0
         self._first_item_btn: Gtk.Button | None = None
         self._tab_buttons: dict[str, Gtk.ToggleButton] = {}
@@ -632,6 +691,10 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self.scroll.set_overflow(Gtk.Overflow.HIDDEN)
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.scroll.set_vexpand(True)
+        dnd_motion = Gtk.DropControllerMotion()
+        dnd_motion.connect("motion", self._on_scroll_drag_motion)
+        dnd_motion.connect("leave", lambda _c: self._stop_autoscroll())
+        self.scroll.add_controller(dnd_motion)
         shell.append(self.scroll)
 
         # ---- Нижняя панель ----
@@ -697,6 +760,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         return False
 
     def hide_launcher(self) -> None:
+        self._stop_autoscroll()
         if self.edit_mode:
             self.edit_btn.set_active(False)
         self._active_folder_id = None
@@ -930,9 +994,17 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         idx = idx % n
         if 0 <= self._selected_idx < n:
             self._item_buttons[self._selected_idx].remove_css_class("hud-selected")
+            if self._selected_idx < len(self._row_markers):
+                self._row_markers[self._selected_idx].set_label("·")
+            if self._selected_idx < len(self._enter_badges):
+                self._enter_badges[self._selected_idx].set_visible(False)
         self._selected_idx = idx
         btn = self._item_buttons[self._selected_idx]
         btn.add_css_class("hud-selected")
+        if self._selected_idx < len(self._row_markers):
+            self._row_markers[self._selected_idx].set_label("▸")
+        if self._selected_idx < len(self._enter_badges):
+            self._enter_badges[self._selected_idx].set_visible(True)
         if scroll:
             self._scroll_to_widget(btn)
 
@@ -1015,6 +1087,17 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             order = self._ensure_tab_order()
             if 0 <= idx < len(order):
                 self._switch_tab_to(order[idx])
+                return True
+
+        # Ctrl+1..9 → быстрый запуск/открытие элемента 1..9 из текущего списка
+        if ctrl and not alt and not self.edit_mode and Gdk.KEY_1 <= keyval <= Gdk.KEY_9:
+            idx = keyval - Gdk.KEY_1
+            if 0 <= idx < len(self._visible_entries):
+                entry = self._visible_entries[idx]
+                if entry.get("_kind") == "folder":
+                    self._open_folder(entry["id"])
+                else:
+                    self._launch(entry)
                 return True
 
         # Навигация по иконкам/строкам в стиле Rofi (фокус остаётся в поиске!)
@@ -1243,7 +1326,16 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             self._restore_scroll(saved_v, keep_visible_key)
 
     def _restore_scroll(self, saved_v: float, keep_visible_key: str | None = None) -> None:
-        def _do():
+        if self._scroll_tick_id:
+            try:
+                self.scroll.remove_tick_callback(self._scroll_tick_id)
+            except Exception:
+                pass
+            self._scroll_tick_id = 0
+
+        ticks_left = [2]
+
+        def _on_tick(_widget, _clock):
             adj = self.scroll.get_vadjustment()
             max_v = max(0.0, adj.get_upper() - adj.get_page_size())
             target_v = min(max(0.0, saved_v), max_v)
@@ -1252,7 +1344,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                 w = self._key_widgets[keep_visible_key]
                 if content is not None:
                     res = w.compute_bounds(content)
-                    if res and res[0]:
+                    if res and res[0] and res[1].get_height() > 0:
                         b = res[1]
                         top = b.get_y()
                         bottom = top + b.get_height()
@@ -1262,9 +1354,13 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                         elif bottom > target_v + page:
                             target_v = min(max_v, bottom - page + 6)
             adj.set_value(target_v)
-            return False
+            ticks_left[0] -= 1
+            if ticks_left[0] <= 0:
+                self._scroll_tick_id = 0
+                return False
+            return True
 
-        GLib.idle_add(_do)
+        self._scroll_tick_id = self.scroll.add_tick_callback(_on_tick)
 
     def _attach_dnd(self, widget: Gtk.Widget, key: str, icon_name: str) -> None:
         if not self._can_drag():
@@ -1283,18 +1379,31 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         widget.add_controller(drop)
 
     def _render_grid(self, entries: list[dict]) -> None:
-        flow = Gtk.FlowBox()
-        flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        flow.set_homogeneous(True)
-        flow.set_min_children_per_line(5)
-        flow.set_max_children_per_line(5)
-        flow.set_column_spacing(8)
-        flow.set_row_spacing(8)
-        flow.set_valign(Gtk.Align.START)
+        existing = self.scroll.get_child()
+        # Gtk.ScrolledWindow может оборачивать child в Gtk.Viewport
+        if isinstance(existing, Gtk.Viewport):
+            existing = existing.get_child()
+        if isinstance(existing, Gtk.FlowBox):
+            flow = existing
+            while (c := flow.get_first_child()) is not None:
+                flow.remove(c)
+            is_new = False
+        else:
+            flow = Gtk.FlowBox()
+            flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            flow.set_homogeneous(True)
+            flow.set_min_children_per_line(5)
+            flow.set_max_children_per_line(5)
+            flow.set_column_spacing(8)
+            flow.set_row_spacing(8)
+            flow.set_valign(Gtk.Align.START)
+            is_new = True
 
         top_paths = {a["path"] for a in top_apps.build_top_list(self.apps, self.cfg, self.counts)}
         self._first_item_btn = None
         self._item_buttons = []
+        self._row_markers = []
+        self._enter_badges = []
 
         for entry in entries:
             is_folder = entry["_kind"] == "folder"
@@ -1353,16 +1462,29 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             self._attach_dnd(overlay, key, icon_name)
             flow.insert(overlay, -1)
 
-        self.scroll.set_child(flow)
+        if is_new:
+            self.scroll.set_child(flow)
         if not self.edit_mode and self._item_buttons:
             self._set_selected(min(self._selected_idx, len(self._item_buttons) - 1), scroll=False)
 
     def _render_list(self, entries: list[dict]) -> None:
-        listbox = Gtk.ListBox()
-        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        existing = self.scroll.get_child()
+        if isinstance(existing, Gtk.Viewport):
+            existing = existing.get_child()
+        if isinstance(existing, Gtk.ListBox):
+            listbox = existing
+            while (c := listbox.get_first_child()) is not None:
+                listbox.remove(c)
+            is_new = False
+        else:
+            listbox = Gtk.ListBox()
+            listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            is_new = True
         top_paths = {a["path"] for a in top_apps.build_top_list(self.apps, self.cfg, self.counts)}
         self._first_item_btn = None
         self._item_buttons = []
+        self._row_markers = []
+        self._enter_badges = []
 
         for idx, entry in enumerate(entries, start=1):
             is_folder = entry["_kind"] == "folder"
@@ -1381,10 +1503,15 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             self._item_buttons.append(btn)
 
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            if self._can_edit_container() and self._tab_cfg()["sort"] == "manual":
-                pos = Gtk.Label(label=str(idx), xalign=0.5)
-                pos.add_css_class("hud-pos-badge")
-                hbox.append(pos)
+            if self.edit_mode and self._can_drag():
+                grip = Gtk.Label(label="⋮⋮", xalign=0.5)
+                grip.add_css_class("hud-drag-grip")
+                hbox.append(grip)
+            elif not self.edit_mode:
+                marker = Gtk.Label(label="·", xalign=0.5)
+                marker.add_css_class("hud-row-marker")
+                hbox.append(marker)
+                self._row_markers.append(marker)
 
             hbox.append(_make_app_icon(icon_name, 28))
 
@@ -1392,6 +1519,17 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             name_lbl.set_hexpand(True)
             name_lbl.set_ellipsize(3)
             hbox.append(name_lbl)
+
+            if not self.edit_mode:
+                ent = Gtk.Label(label="↵", xalign=1)
+                ent.add_css_class("hud-enter-badge")
+                ent.set_visible(False)
+                hbox.append(ent)
+                self._enter_badges.append(ent)
+                if 1 <= idx <= 9:
+                    kbd = Gtk.Label(label=f"Ctrl+{idx}", xalign=1)
+                    kbd.add_css_class("hud-kbd-badge")
+                    hbox.append(kbd)
 
             if is_folder:
                 fl = Gtk.Label(label=f"📁 {len(entry.get('items', []))}", xalign=1)
@@ -1439,7 +1577,8 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             row.set_child(outer)
             listbox.append(row)
 
-        self.scroll.set_child(listbox)
+        if is_new:
+            self.scroll.set_child(listbox)
         if not self.edit_mode and self._item_buttons:
             self._set_selected(min(self._selected_idx, len(self._item_buttons) - 1), scroll=False)
 
@@ -1518,7 +1657,39 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             paint = theme.lookup_icon(icon_name, None, 40, 1, Gtk.TextDirection.NONE, Gtk.IconLookupFlags.FORCE_REGULAR)
             src.set_icon(paint, 20, 20)
 
+    def _stop_autoscroll(self) -> None:
+        self._autoscroll_vel = 0.0
+        if self._autoscroll_id:
+            try:
+                GLib.source_remove(self._autoscroll_id)
+            except Exception:
+                pass
+            self._autoscroll_id = 0
+
+    def _autoscroll_tick(self) -> bool:
+        if self._drag_kind != "item" or self._autoscroll_vel == 0.0:
+            self._autoscroll_id = 0
+            return False
+        adj = self.scroll.get_vadjustment()
+        max_v = max(0.0, adj.get_upper() - adj.get_page_size())
+        new_v = min(max(0.0, adj.get_value() + self._autoscroll_vel), max_v)
+        adj.set_value(new_v)
+        return True
+
+    def _on_scroll_drag_motion(self, _ctl, _x: float, y: float) -> None:
+        if self._drag_kind != "item":
+            self._stop_autoscroll()
+            return
+        vel = compute_autoscroll_velocity(y, float(self.scroll.get_height()))
+        if abs(vel) >= 1.0:
+            self._autoscroll_vel = vel
+            if not self._autoscroll_id:
+                self._autoscroll_id = GLib.timeout_add(16, self._autoscroll_tick)
+        else:
+            self._stop_autoscroll()
+
     def _on_drag_end(self, _src, _drag, _delete):
+        self._stop_autoscroll()
         self._drag_src_key = None
         self._drag_kind = None
 
@@ -1532,6 +1703,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         widget.remove_css_class("hud-drop-active")
 
     def _on_drop(self, _target, value, _x, _y, dst_key: str, widget: Gtk.Widget):
+        self._stop_autoscroll()
         widget.remove_css_class("hud-drop-active")
         src_key = str(value) if value else self._drag_src_key
         if not src_key or src_key.startswith("tab:") or src_key == dst_key:

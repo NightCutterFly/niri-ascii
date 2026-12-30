@@ -74,6 +74,12 @@ class HudLauncherLogicTests(unittest.TestCase):
         self.assertNotIn("bar.desktop", cfg["hidden"])
         self.assertNotIn("bar.desktop", ui["top_items"])
 
+    def test_compute_autoscroll_velocity(self):
+        self.assertLess(self.hud.compute_autoscroll_velocity(10.0, 400.0), 0.0)
+        self.assertEqual(self.hud.compute_autoscroll_velocity(200.0, 400.0), 0.0)
+        self.assertGreater(self.hud.compute_autoscroll_velocity(390.0, 400.0), 0.0)
+        self.assertEqual(self.hud.compute_autoscroll_velocity(10.0, 0.0), 0.0)
+
 
 class EwwMicHoverIsolationTests(unittest.TestCase):
     def test_mic_button_is_outside_vol_hover_eventbox(self):
