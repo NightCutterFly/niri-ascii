@@ -1547,6 +1547,11 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             btn.set_hexpand(True)
             outer.append(btn)
 
+            key = self._entry_key(entry)
+            row._up_btn = None
+            row._dn_btn = None
+            row._entry_key = key
+
             if self.edit_mode:
                 if is_folder:
                     eb = Gtk.Button.new_from_icon_name("document-edit-symbolic")
@@ -1558,20 +1563,21 @@ class HudLauncherWindow(Adw.ApplicationWindow):
                     up_btn = Gtk.Button.new_from_icon_name("go-up-symbolic")
                     up_btn.add_css_class("hud-mini-action")
                     up_btn.set_sensitive(idx > 1)
-                    up_btn.connect("clicked", self._on_move_rel, self._entry_key(entry), -1)
+                    up_btn.connect("clicked", self._on_move_rel, key, -1)
                     outer.append(up_btn)
+                    row._up_btn = up_btn
 
                     dn_btn = Gtk.Button.new_from_icon_name("go-down-symbolic")
                     dn_btn.add_css_class("hud-mini-action")
                     dn_btn.set_sensitive(idx < len(entries))
-                    dn_btn.connect("clicked", self._on_move_rel, self._entry_key(entry), 1)
+                    dn_btn.connect("clicked", self._on_move_rel, key, 1)
                     outer.append(dn_btn)
+                    row._dn_btn = dn_btn
 
                 ab = self._make_entry_action_btn(entry, top_paths)
                 if ab:
                     outer.append(ab)
 
-            key = self._entry_key(entry)
             self._key_widgets[key] = row
             self._attach_dnd(outer, key, icon_name)
             row.set_child(outer)
@@ -1702,6 +1708,34 @@ class HudLauncherWindow(Adw.ApplicationWindow):
     def _on_drop_leave(self, _target, widget: Gtk.Widget):
         widget.remove_css_class("hud-drop-active")
 
+    def _reorder_list_row_inplace(self, src_key: str, target_visible_idx: int) -> bool:
+        """Переставляет Gtk.ListBoxRow на месте без пересоздания списка — ноль лага и прыжков скролла."""
+        listbox = self.scroll.get_child()
+        if isinstance(listbox, Gtk.Viewport):
+            listbox = listbox.get_child()
+        if not isinstance(listbox, Gtk.ListBox):
+            return False
+        row = self._key_widgets.get(src_key)
+        if not isinstance(row, Gtk.ListBoxRow) or row.get_parent() is not listbox:
+            return False
+        listbox.remove(row)
+        listbox.insert(row, target_visible_idx)
+        n = 0
+        rows = []
+        while (r := listbox.get_row_at_index(n)) is not None:
+            rows.append(r)
+            n += 1
+        for i, r in enumerate(rows):
+            up_b = getattr(r, "_up_btn", None)
+            dn_b = getattr(r, "_dn_btn", None)
+            if up_b is not None:
+                up_b.set_sensitive(i > 0)
+            if dn_b is not None:
+                dn_b.set_sensitive(i < n - 1)
+        self._visible_entries = self._compute_entries()
+        self._scroll_to_widget(row)
+        return True
+
     def _on_drop(self, _target, value, _x, _y, dst_key: str, widget: Gtk.Widget):
         self._stop_autoscroll()
         widget.remove_css_class("hud-drop-active")
@@ -1719,6 +1753,11 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         item = raw_list.pop(src_idx)
         raw_list.insert(dst_idx, item)
         self._save_all()
+        if self._tab_cfg()["view"] == "list":
+            vis_entries = self._compute_entries()
+            vis_keys = [self._entry_key(e) for e in vis_entries]
+            if src_key in vis_keys and self._reorder_list_row_inplace(src_key, vis_keys.index(src_key)):
+                return True
         self._render(preserve_scroll=True, keep_visible_key=src_key)
         return True
 
@@ -1728,6 +1767,11 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             return
         if move_item_relative(raw_list, key, delta, set(self.apps.keys())):
             self._save_all()
+            if self._tab_cfg()["view"] == "list":
+                vis_entries = self._compute_entries()
+                vis_keys = [self._entry_key(e) for e in vis_entries]
+                if key in vis_keys and self._reorder_list_row_inplace(key, vis_keys.index(key)):
+                    return
             self._render(preserve_scroll=True, keep_visible_key=key)
 
     # ---- Операции с приложениями ----
