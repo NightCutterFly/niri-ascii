@@ -882,6 +882,9 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
 
     out_row = Adw.ComboRow(title="Активный дисплей")
     out_row.set_model(Gtk.StringList.new([f"{o['name']} · {o['desc'][:32]}" for o in outputs] or ["eDP-1"]))
+    prim_init = next((i for i, o in enumerate(outputs) if o.get("primary")), 0)
+    if outputs and 0 <= prim_init < len(outputs):
+        out_row.set_selected(prim_init)
     cfg_group.add(out_row)
 
     enable_row = Adw.SwitchRow(
@@ -916,11 +919,19 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
     scale_chips = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
     scale_chips.set_margin_top(6)
     scale_chips.set_margin_bottom(6)
+    scale_chip_btns: list[tuple[float, Gtk.Button]] = []
     for preset in (1.0, 1.25, 1.5, 1.75, 2.0):
         b = Gtk.Button(label=f"{int(preset*100)}%")
-        b.connect("clicked", lambda _b, v=preset: scale_spin.set_value(v))
+        scale_chip_btns.append((preset, b))
         scale_chips.append(b)
     cfg_group.add(scale_chips)
+
+    def _highlight_scale_chips(cur_scale: float):
+        for preset, btn in scale_chip_btns:
+            if abs(cur_scale - preset) < 0.01:
+                btn.add_css_class("suggested-action")
+            else:
+                btn.remove_css_class("suggested-action")
 
     trans_row = Adw.ComboRow(title="Ориентация и отражение")
     trans_row.set_model(Gtk.StringList.new([lbl for _, lbl in TRANSFORMS]))
@@ -1004,6 +1015,7 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
         _populate_hz_for_res(o, cur_res_list[r_idx])
 
         scale_spin.set_value(float(o["scale"]))
+        _highlight_scale_chips(float(o["scale"]))
         tr_idx = next((i for i, (k, _) in enumerate(TRANSFORMS) if k == o["transform"]), 0)
         trans_row.set_selected(tr_idx)
         pos_x_row.set_value(int(o["x"]))
@@ -1044,6 +1056,7 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
         if cur_hz_list and 0 <= hz_row.get_selected() < len(cur_hz_list):
             o["current_hz"] = cur_hz_list[hz_row.get_selected()]
         o["scale"] = round(float(scale_spin.get_value()), 2)
+        _highlight_scale_chips(o["scale"])
         o["transform"] = TRANSFORMS[trans_row.get_selected()][0]
         o["x"] = int(round(pos_x_row.get_value()))
         o["y"] = int(round(pos_y_row.get_value()))
@@ -1064,7 +1077,9 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
                 sp.run_cmd(["niri", "msg", "output", nm, "custom-mode", mode_s], timeout=2.0)
             else:
                 sp.run_cmd(["niri", "msg", "output", nm, "mode", mode_s], timeout=2.0)
-            sp.run_cmd(["niri", "msg", "output", nm, "scale", f"{o['scale']:g}"], timeout=2.0)
+            rc_sc, _out_sc, err_sc = sp.run_cmd(["niri", "msg", "output", nm, "scale", f"{o['scale']:g}"], timeout=2.0)
+            if rc_sc != 0:
+                win.show_toast(f"Ошибка масштаба ({nm}): {(err_sc or 'не удалось применить')[:80]}")
             sp.run_cmd(["niri", "msg", "output", nm, "transform", o["transform"]], timeout=2.0)
             if o.get("auto_pos"):
                 sp.run_cmd(["niri", "msg", "output", nm, "position", "auto"], timeout=2.0)
@@ -1081,6 +1096,12 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
     def _on_apply_clicked(*_):
         if not outputs:
             return
+        for sp_row in (scale_spin, pos_x_row, pos_y_row):
+            try:
+                sp_row.update()
+            except AttributeError:
+                pass
+        _on_live_field()
         if not any(o["enabled"] for o in outputs):
             win.show_toast("Нельзя отключить все экраны одновременно!")
             return
@@ -1193,6 +1214,8 @@ def build_wdisplays_page(win) -> Adw.PreferencesPage:
             win.show_toast(f"Ошибка KDL: {msg[:80]}")
 
     _sync_controls()
+    for _preset, _btn in scale_chip_btns:
+        _btn.connect("clicked", lambda _b, v=_preset: (scale_spin.set_value(v), _on_live_field()))
     out_row.connect("notify::selected", _sync_controls)
     res_row.connect("notify::selected", _on_res_selected)
     hz_row.connect("notify::selected", _on_live_field)
