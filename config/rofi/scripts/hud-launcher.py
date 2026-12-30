@@ -49,6 +49,13 @@ def _try_ipc_fastpath(argv: list[str]) -> bool:
 if __name__ == "__main__" and _try_ipc_fastpath(sys.argv[1:]):
     raise SystemExit(0)
 
+# Preload gtk4-layer-shell before libwayland-client (loaded via GTK4 / GI)
+import ctypes
+try:
+    ctypes.CDLL("libgtk4-layer-shell.so")
+except OSError:
+    pass
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -214,13 +221,37 @@ def _build_css() -> str:
     return f"""
 window, window.background {{
     background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    outline: none;
+}}
+scrolledwindow, viewport, list, list > row, flowbox, flowboxchild {{
+    background: transparent;
+}}
+scrollbar trough {{
+    background: transparent;
+}}
+scrollbar slider {{
+    min-width: 5px;
+    min-height: 24px;
+    border-radius: 999px;
+    background-color: {c["line"]};
 }}
 .hud-shell {{
     background-color: {c["bg-glass"]};
-    border: 1px solid {c["selected"]};
-    border-radius: 14px;
+    background-clip: padding-box;
+    border: 1px solid {c["line"]};
+    border-radius: 16px;
     padding: 14px 16px;
     color: {c["foreground"]};
+}}
+.hud-content-frame {{
+    background-color: {c["bg-alt-glass"]};
+    background-clip: padding-box;
+    border: 1px solid {c["line"]};
+    border-radius: 12px;
+    padding: 6px;
 }}
 .hud-search {{
     background-color: {c["bg-alt-glass"]};
@@ -299,12 +330,16 @@ window, window.background {{
     font-size: 10px;
     opacity: 0.7;
 }}
+list > row {{
+    padding: 1px 0;
+}}
 .hud-list-row {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 6px 10px;
+    border-radius: 9px;
+    padding: 7px 10px;
     color: {c["foreground"]};
+    transition: background-color 140ms ease, color 140ms ease;
 }}
 .hud-list-row:hover {{
     background-color: {c["line"]};
@@ -313,6 +348,10 @@ window, window.background {{
 .hud-list-row.hud-selected {{
     background-color: {c["selected"]};
     color: {c["selected-fg"]};
+}}
+.hud-list-row.hud-selected .hud-pos-badge {{
+    color: {c["selected-fg"]};
+    opacity: 0.8;
 }}
 .hud-drop-active {{
     border: 1px solid {c["selected"]};
@@ -464,7 +503,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self.set_resizable(False)
         self.connect("close-request", self._on_close_request)
 
-        if HAS_LAYER_SHELL:
+        if HAS_LAYER_SHELL and Gtk4LayerShell.is_supported():
             try:
                 Gtk4LayerShell.init_for_window(self)
                 Gtk4LayerShell.set_namespace(self, "hud-launcher")
@@ -589,6 +628,8 @@ class HudLauncherWindow(Adw.ApplicationWindow):
 
         # ---- Контент ----
         self.scroll = Gtk.ScrolledWindow()
+        self.scroll.add_css_class("hud-content-frame")
+        self.scroll.set_overflow(Gtk.Overflow.HIDDEN)
         self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.scroll.set_vexpand(True)
         shell.append(self.scroll)
@@ -1174,8 +1215,13 @@ class HudLauncherWindow(Adw.ApplicationWindow):
             self.footer_lbl.set_label("Для перетаскивания выберите сортировку «Вручную» • Esc — выйти")
         elif self.edit_mode:
             self.footer_lbl.set_label("Режим правки • Esc — выйти из правки")
+        show_restore = (self.ui["tab"] == "hidden" and hidden_count > 0)
+        if self.edit_mode:
+            self.footer_lbl.set_visible(True)
         else:
-            self.footer_lbl.set_label(f"Элементов: {len(entries)} • Enter — открыть • Esc — закрыть")
+            self.footer_lbl.set_visible(False)
+            self.footer_lbl.set_label("")
+        self.footer.set_visible(self.edit_mode or show_restore)
 
         if not entries:
             self._first_item_btn = None
