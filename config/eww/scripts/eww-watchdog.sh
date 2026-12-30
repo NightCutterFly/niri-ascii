@@ -26,5 +26,5 @@ while true; do
       "$HOME/.config/eww/start.sh" 8>&- >/dev/null 2>&1 || true
     fi
   fi
-  sleep 2
+  sleep 5
 done

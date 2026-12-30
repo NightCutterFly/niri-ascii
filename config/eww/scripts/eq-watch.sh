@@ -30,12 +30,16 @@ while true; do
     eww update "media_eq=${FRAMES[$idx]}" >/dev/null 2>&1 || true
     idx=$(( (idx + 1) % ${#FRAMES[@]} ))
     was_active=1
-    sleep 0.40
+    sleep 0.55
   else
     if (( was_active == 1 )); then
       eww update "media_eq=" >/dev/null 2>&1 || true
       was_active=0
     fi
-    sleep 1.2
+    if [[ "$mode" == "crt" || "$mode" == "cyber-glass" ]]; then
+      sleep 2.5
+    else
+      sleep 4
+    fi
   fi
 done

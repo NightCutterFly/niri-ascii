@@ -368,7 +368,11 @@ def main() -> int:
 
     devices: dict[str, PointerDevice] = {}
     scan_devices(devices)
+    fd_map: dict[int, PointerDevice] = {dev.fd: dev for dev in devices.values()}
+    fds: list[int] = list(fd_map.keys())
     last_scan = time.monotonic()
+    last_idle_feed = 0.0
+    read_size = EV_STRUCT.size * 256
 
     detector = ShakeDetector()
     cur_size = BASE_SIZE
@@ -386,6 +390,8 @@ def main() -> int:
 
             if now - last_scan >= RESCAN_SEC:
                 scan_devices(devices)
+                fd_map = {dev.fd: dev for dev in devices.values()}
+                fds = list(fd_map.keys())
                 last_scan = now
 
             # Продвигаем анимацию / возврат размера
@@ -424,14 +430,15 @@ def main() -> int:
             else:
                 timeout = RESCAN_SEC
 
-            fd_map = {dev.fd: dev for dev in devices.values()}
-            if not fd_map:
+            if not fds:
                 time.sleep(min(timeout, 1.0))
                 continue
 
             try:
-                rlist, _, _ = select.select(list(fd_map.keys()), [], [], timeout)
+                rlist, _, _ = select.select(fds, [], [], timeout)
             except (InterruptedError, ValueError):
+                fd_map = {dev.fd: dev for dev in devices.values()}
+                fds = list(fd_map.keys())
                 continue
 
             now = time.monotonic()
@@ -440,7 +447,7 @@ def main() -> int:
                 if dev is None:
                     continue
                 try:
-                    raw = os.read(fd, EV_STRUCT.size * 64)
+                    raw = os.read(fd, read_size)
                 except BlockingIOError:
                     continue
                 except OSError:
@@ -449,41 +456,57 @@ def main() -> int:
                     except OSError:
                         pass
                     devices.pop(dev.path, None)
+                    fd_map = {d.fd: d for d in devices.values()}
+                    fds = list(fd_map.keys())
                     continue
 
                 if not raw:
                     continue
 
                 n_events = len(raw) // EV_STRUCT.size
-                for i in range(n_events):
-                    _, _, ev_type, code, value = EV_STRUCT.unpack_from(raw, i * EV_STRUCT.size)
-                    if dev.kind == "rel":
+                if dev.kind == "rel":
+                    batch_dx = dev.pending_dx
+                    batch_dy = dev.pending_dy
+                    has_syn = False
+                    for i in range(n_events):
+                        _, _, ev_type, code, value = EV_STRUCT.unpack_from(raw, i * EV_STRUCT.size)
                         if ev_type == EV_REL:
                             if code == REL_X:
-                                dev.pending_dx += value
+                                batch_dx += value
                             elif code == REL_Y:
-                                dev.pending_dy += value
-                        elif ev_type == EV_SYN and (dev.pending_dx or dev.pending_dy):
-                            dx, dy = dev.pending_dx, dev.pending_dy
-                            dev.pending_dx = 0.0
-                            dev.pending_dy = 0.0
-                            triggered, wiggle = detector.feed(now, dx, dy)
-                            if triggered:
-                                if state == "idle":
-                                    if not is_fullscreen_window():
-                                        state = "growing"
-                                        anim_queue = deque(s for s in GROW_STEPS if s > cur_size)
-                                        next_step_at = now
-                                        hold_until = now + HOLD_SEC
-                                elif state == "shrinking":
+                                batch_dy += value
+                        elif ev_type == EV_SYN:
+                            has_syn = True
+                    if has_syn and (batch_dx or batch_dy) and (state != "idle" or (now - last_idle_feed) >= 0.008):
+                        dev.pending_dx = 0.0
+                        dev.pending_dy = 0.0
+                        last_idle_feed = now
+                        triggered, wiggle = detector.feed(now, batch_dx, batch_dy)
+                        if triggered:
+                            if state == "idle":
+                                if not is_fullscreen_window():
                                     state = "growing"
                                     anim_queue = deque(s for s in GROW_STEPS if s > cur_size)
                                     next_step_at = now
                                     hold_until = now + HOLD_SEC
-                                else:
-                                    hold_until = now + HOLD_SEC
-                            elif wiggle and state in ("growing", "holding"):
+                            elif state == "shrinking":
+                                state = "growing"
+                                anim_queue = deque(s for s in GROW_STEPS if s > cur_size)
+                                next_step_at = now
                                 hold_until = now + HOLD_SEC
+                            else:
+                                hold_until = now + HOLD_SEC
+                        elif wiggle and state in ("growing", "holding"):
+                            hold_until = now + HOLD_SEC
+                    else:
+                        dev.pending_dx = batch_dx
+                        dev.pending_dy = batch_dy
+                    continue
+
+                for i in range(n_events):
+                    _, _, ev_type, code, value = EV_STRUCT.unpack_from(raw, i * EV_STRUCT.size)
+                    if False:
+                        pass
                     else:
                         # Тачпад (EV_ABS)
                         if ev_type == EV_KEY:

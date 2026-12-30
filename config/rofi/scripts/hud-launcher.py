@@ -570,6 +570,8 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self.cfg = top_apps.load_config()
         self.counts = top_apps.load_drun_counts()
         self.all_sorted = top_apps.unique_sorted_apps(self.apps)
+        self._apps_sig = self._desktop_dirs_signature()
+        self._apps_checked_at = __import__("time").monotonic()
         self.ui = _load_ui_state()
         self.edit_mode = False
         self._syncing_controls = False
@@ -774,14 +776,35 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         else:
             self.get_application().quit()
 
+    def _desktop_dirs_signature(self) -> tuple[int, ...]:
+        sig: list[int] = []
+        paths = list(getattr(top_apps, "DESKTOP_DIRS", ())) + [
+            getattr(top_apps, "CFG_PATH", None),
+            getattr(top_apps, "DRUN_CACHE", None),
+        ]
+        for p in paths:
+            if not p:
+                continue
+            try:
+                sig.append(os.stat(p).st_mtime_ns)
+            except OSError:
+                sig.append(0)
+        return tuple(sig)
+
     def prepare_show(self) -> None:
-        new_apps = top_apps.scan_desktop_apps()
-        new_counts = top_apps.load_drun_counts()
-        changed = (new_apps != self.apps) or (new_counts != self.counts)
-        if changed:
-            self.apps = new_apps
-            self.counts = new_counts
-            self.all_sorted = top_apps.unique_sorted_apps(self.apps)
+        now = __import__("time").monotonic()
+        sig = self._desktop_dirs_signature()
+        changed = False
+        if sig != self._apps_sig or (now - self._apps_checked_at) >= 60.0:
+            self._apps_sig = sig
+            self._apps_checked_at = now
+            new_apps = top_apps.scan_desktop_apps()
+            new_counts = top_apps.load_drun_counts()
+            changed = (new_apps != self.apps) or (new_counts != self.counts)
+            if changed:
+                self.apps = new_apps
+                self.counts = new_counts
+                self.all_sorted = top_apps.unique_sorted_apps(self.apps)
         if changed or self._active_folder_id is not None or self.search_entry.get_text():
             self._active_folder_id = None
             if self.search_entry.get_text():

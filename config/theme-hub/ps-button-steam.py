@@ -183,6 +183,8 @@ def _watch_niri_bigpicture() -> None:
                 line = line.strip()
                 if not line:
                     continue
+                if "WindowOpenedOrChanged" not in line and "WindowClosed" not in line:
+                    continue
                 try:
                     ev = json.loads(line)
                 except ValueError:

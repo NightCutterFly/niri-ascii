@@ -49,7 +49,7 @@
   "~/.config/eww/scripts/brightness.sh")
 
 (defpoll battery_info
-  :interval "10s"
+  :interval "15s"
   :initial `{"level":"--","state":"Unknown","icon":"__USER_HOME__/.config/eww/icons/battery-normal.svg"}`
   "~/.config/eww/scripts/battery.sh json")
 
@@ -61,16 +61,16 @@
 (defvar battery_estimate "—")
 
 (defpoll wifi_status
-  :interval "10s"
+  :interval "15s"
   "~/.config/eww/scripts/wifi.sh status")
 
 (defpoll bluetooth_status
-  :interval "20s"
+  :interval "30s"
   "~/.config/eww/scripts/bluetooth.sh status")
 
 ;; Системные метрики: загрузка и температура CPU/GPU, занятая память.
 (defpoll sys_stats
-  :interval "4s"
+  :interval "5s"
   "~/.config/eww/scripts/sys-stats.sh")
 
 ;; Источники звука (PipeWire + MPRIS): обновляет scripts/audio-streams.py
@@ -89,7 +89,7 @@
 
 ;; Сколько осталось до выключения по таймеру (пусто, если таймера нет).
 (defpoll shutdown_left
-  :interval "15s"
+  :interval "30s"
   "~/.config/eww/scripts/shutdown-timer.sh label")
 
 ;; Календарь (состояние меняет scripts/cal-popup.py)
