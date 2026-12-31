@@ -2,6 +2,27 @@
 
 All notable changes to **Niri ASCII Desktop** are documented in this file.
 
+## [0.1.0-alpha.3] - 2026-12-31
+
+### Added
+- **Primary Display Selection (`system_pages.py`, `bar-fit.py`, `display-failsafe.py`):** Explicit `primary_output` across Niri (`focus-at-startup`), Eww (`:monitor` matched via Wayland `GdkMonitor::model`), SwayNC preferred output, `xrandr --primary`, and hotplug fallback.
+- **GTK4 HUD Launcher & Theme Hub Launcher Tab (`hud-launcher.py`, `launcher_page.py`, `launcher.sh`):** Integrated GTK4 + Libadwaita + `gtk4-layer-shell` app launcher with custom tabs, folders, ASCII row markers, `Ctrl+1..9` hotkeys, O(1) in-place row reorder, DnD edge autoscroll, `0600` IPC socket, and launcher mode selector in *Theme Hub → Оформление → Лаунчер*.
+- **Eww Hover-Expand Widgets & Display Projection Modes (`eww.yuck`, `niri-workspaces.py`, `bar-fit.py`, `extra_pages.py`):** Grouped multi-monitor hover-expand workspaces, isolated mic hover from volume slider, `tight` bar scaling mode with daemon restart on scale change (`2.0x`), search button, and Win+P display projection modes (with honest `wl-mirror` check for Duplicate).
+- **ASCII Screensaver Upgrades (`ascii_lock.c`, `ascii_screensaver.h`):** Idle `--screensaver` mode with 15 procedural C animations, hybrid lockscreen promotion, numeric clock/battery HUD, and Theme Hub / Hypridle configuration.
+
+### Security & Hardening
+- **Isolated Privileged Helpers (`niri-ascii-helper.py`, `install-system-helpers.sh`):** Replaced temporary root shell scripts with a fixed validated helper installed under `/usr/local/libexec/niri-ascii/` (`root:root 0755`); prohibited root execution/copying from `~/.config`.
+- **Dedicated PAM Service (`config/ascii-lock/ascii-lock.pam`):** Switched `ascii-lock` to `/etc/pam.d/ascii-lock` with `pam_acct_mgmt` and safe `hyprlock` fallback; removed legacy Python `config/ascii-lock/lock.py`.
+- **Xray & Firewall Hardening (`xray-sub-update.py`, `vpn_page.py`, `niri-ascii-helper.py`):** Restricted Xray configs/backups to `0640 root:xray`, enforced HTTPS-only subscriptions with HTTP downgrade redirect blocking and size cap, and moved firewall rules to an isolated `table inet niri_ascii_fw` without `flush ruleset` or `forward drop`.
+- **udev & `/tmp` Hygiene (`71-sony-controller-leds.rules`, `wallpaper-ctl.sh`, `eww.yuck`, `screenshot-edit.sh`):** Replaced world-writable `0666` gamepad LED permissions with `uaccess`/`input` `0660`, moved Eww logs, Satty temp screenshots, and wallpaper error temp files to `$XDG_RUNTIME_DIR`.
+- **i18n Duplicate Key Fix (`i18n.py`, `tests/test_i18n_keys.py`):** Split duplicate translation key and added AST/CI duplicate-key checks.
+
+### Performance & Fixes
+- **Event-Driven Background Daemons:** Consolidated duplicate Eww watchdogs (`watch.sh` now purely event-driven, `eww-watchdog.sh` caches `eww_pid` with `sleep 6`), replaced `ls -t` socket lookups with pure-Bash `stat` loops, added D-Bus `arg0namespace` filtering in `mpris-watch.sh`, eliminated subshell forks in `sys-stats.sh` and `watch.sh`, cached output order in `niri-workspaces.py`, added topology signature caching in `display-failsafe.py`, and switched `gpu-switch-daemon.py` from 2s polling to `udevadm monitor`.
+- **HUD Launcher & Display Scale Fixes:** Fixed `ctypes.CDLL("libgtk4-layer-shell.so")` preload corner gap, replaced `__import__("time")` with top-level `import time`, flushed `Adw.SpinRow` before applying display scale, defaulted display controls to `primary_output`, and restored bar volume/mic/brightness immediately on Eww crash recovery.
+- **Installer & Updater Preservation (`install.sh`, `update.sh`):** Added `gtk4-layer-shell` and `wl-mirror` to `PACMAN_OPTIONAL`; preserved `gpu-hw.json`, `capture-state.json`, `rofi/{top-apps,hud-launcher,launcher-mode}.json`, and `rofi/custom/` across reinstalls; synced `icon-templates` and `icon-templates-ascii` SVGs in `update.sh`; removed redundant `eww reload` after `start.sh`.
+- **Headless CI Test Fixes (`.github/workflows/ci.yml`, `tests/`):** Fixed GTK4/Adw typelib probing in 6 test files so all 19 Python suites pass both with no `gi` module and with `gi` lacking Gtk 4.0 typelibs; added `test_primary_display.py`, `test_bar_and_launcher.py`, `test_hud_launcher.py`, and 7 audited shell scripts to CI.
+
 ## [0.1.0-alpha.2] - 2026-12-14
 
 ### Added
