@@ -153,6 +153,34 @@ class TestBacklightCtl(unittest.TestCase):
             self.assertFalse(res.confirmed)
             self.assertIn("не подтверждено", res.message)
 
+    def test_10_lenovo_hybrid_prefers_enabled_connector_over_disabled_and_ideapad(self) -> None:
+        _add_bl(self.root, "ideapad", bl_type="platform", brightness=50, max_brightness=100)
+        nv_dir = _add_bl(self.root, "nvidia_0", bl_type="raw", brightness=50, max_brightness=100, drm_linked=True)
+        (nv_dir / "device" / "enabled").write_text("disabled\n")
+        amd_dir = _add_bl(self.root, "amdgpu_bl1", bl_type="raw", brightness=50, max_brightness=100, drm_linked=True)
+        (amd_dir / "device" / "enabled").write_text("enabled\n")
+
+        sel = bl.select_backlight(sysroot=str(self.root))
+        self.assertIsNotNone(sel)
+        self.assertEqual(sel.name, "amdgpu_bl1")
+        self.assertTrue(sel.connector_enabled)
+
+    def test_11_brightnessctl_receives_exact_raw_target(self) -> None:
+        d = _add_bl(self.root, "intel_backlight", bl_type="raw", brightness=500, max_brightness=1000, writable=False)
+        seen: list[tuple[str, str]] = []
+
+        def fake_bctl(dev: str, val: str) -> tuple[int, str, str]:
+            seen.append((dev, val))
+            os.chmod(d / "brightness", 0o644)
+            (d / "brightness").write_text(f"{val}\n")
+            os.chmod(d / "brightness", 0o444)
+            return 0, "", ""
+
+        res = bl.set_brightness("+10%", sysroot=str(self.root), brightnessctl_runner=fake_bctl, allow_brightnessctl=True)
+        if os.geteuid() != 0:
+            self.assertTrue(res.ok and res.confirmed)
+            self.assertEqual(seen, [("intel_backlight", "600")])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

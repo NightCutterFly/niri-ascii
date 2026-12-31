@@ -804,11 +804,42 @@ def build_power_page(win) -> Adw.PreferencesPage:
         lim_row.connect("notify::selected", _on_bat_limit_changed)
         prof_group.add(lim_row)
     elif _bat_info is not None:
-        nosup_row = Adw.ActionRow(
-            title=f"Лимит заряда батареи ({_bat_info.name})",
-            subtitle="Ограничение заряда не поддерживается ядром/контроллером для этой батареи",
-        )
-        prof_group.add(nosup_row)
+        _cons_val, _cons_path = _bctl.read_lenovo_conservation()
+        if _cons_path is not None:
+            cons_row = Adw.SwitchRow(
+                title="Режим сохранения батареи (Lenovo)",
+                subtitle="Ограничивает заряд (~60–80%) при постоянной работе от сети (ideapad_acpi)",
+            )
+            cons_row.set_active(bool(_cons_val))
+            _cons_busy = {"v": False}
+
+            def _on_cons_toggled(sw, _pspec):
+                if _cons_busy["v"]:
+                    return
+                want = sw.get_active()
+                def _worker():
+                    res = _bctl.set_lenovo_conservation(
+                        want,
+                        privileged_writer=lambda _p, v: run_privileged_helper(["lenovo-conservation", str(v)], timeout=15.0),
+                    )
+                    def _done():
+                        if not res.ok:
+                            _cons_busy["v"] = True
+                            sw.set_active(not want)
+                            _cons_busy["v"] = False
+                        win.show_toast(res.message)
+                        return False
+                    GLib.idle_add(_done)
+                threading.Thread(target=_worker, daemon=True).start()
+
+            cons_row.connect("notify::active", _on_cons_toggled)
+            prof_group.add(cons_row)
+        else:
+            nosup_row = Adw.ActionRow(
+                title=f"Лимит заряда батареи ({_bat_info.name})",
+                subtitle="Ограничение заряда не поддерживается ядром/контроллером для этой батареи",
+            )
+            prof_group.add(nosup_row)
 
     if _has_asusctl:
         one_row = Adw.ActionRow(

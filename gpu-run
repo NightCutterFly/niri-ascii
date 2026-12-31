@@ -84,6 +84,16 @@ find_nv_icd() {
 }
 
 find_igpu_icd() {
+  local id="${1:-}" p
+  if [[ "$id" == 1002:* ]]; then
+    for p in /usr/share/vulkan/icd.d/radeon_icd*.json; do
+      [[ -f "$p" ]] && { echo "$p"; return 0; }
+    done
+  elif [[ "$id" == 8086:* ]]; then
+    for p in /usr/share/vulkan/icd.d/intel_icd*.json; do
+      [[ -f "$p" ]] && { echo "$p"; return 0; }
+    done
+  fi
   for p in /usr/share/vulkan/icd.d/radeon_icd*.json /usr/share/vulkan/icd.d/intel_icd*.json; do
     [[ -f "$p" ]] && { echo "$p"; return 0; }
   done
@@ -188,7 +198,7 @@ else
     if [[ "${_telegram_force_gl:-0}" == "1" ]]; then
       export VK_DRIVER_FILES=/dev/null VK_ICD_FILENAMES=/dev/null
     else
-      igpu_icd="$(find_igpu_icd || true)"
+      igpu_icd="$(find_igpu_icd "${igpu_id:-}" || true)"
       [[ -n "$igpu_icd" ]] && export VK_DRIVER_FILES="$igpu_icd" VK_ICD_FILENAMES="$igpu_icd"
     fi
     mesa_egl="$(find_mesa_egl || true)"

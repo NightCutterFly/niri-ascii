@@ -104,6 +104,7 @@ PACMAN_REQUIRED=(
 )
 
 PACMAN_OPTIONAL=(
+  base-devel git gtk3 gtk-layer-shell libdbusmenu-gtk3 mpvpaper eww
   greetd btop gtk4-layer-shell wl-mirror
   wlsunset hypridle hyprlock
   brightnessctl playerctl pamixer wireplumber pipewire-pulse pavucontrol
@@ -142,7 +143,7 @@ else
   echo "Warning: pacman not found. Install dependencies manually for your distro."
 fi
 
-echo "==> [2/6] Checking AUR packages (eww) & input group (for shake-to-find cursor)..."
+echo "==> [2/6] Checking AUR packages (eww & mpvpaper) & input group (for shake-to-find cursor)..."
 AUR_HELPER=""
 for h in paru yay pikaur; do
   if command -v "$h" >/dev/null 2>&1; then
@@ -151,24 +152,91 @@ for h in paru yay pikaur; do
   fi
 done
 
-if [[ -n "$AUR_HELPER" ]]; then
-  if ! command -v eww >/dev/null 2>&1 || ! command -v mpvpaper >/dev/null 2>&1; then
-    read -rp "Install AUR packages (eww panel + optional mpvpaper video wallpapers) via $AUR_HELPER? [Y/n] " aur_ans
-    if [[ "${aur_ans:-Y}" =~ ^[Yy]$ ]]; then
-      if ! command -v eww >/dev/null 2>&1; then
-        "$AUR_HELPER" -S --needed eww || echo "Warning: failed to install AUR package 'eww' (needed for top/bottom bar)."
+install_aur_pkg() {
+  local pkg="$1"
+  case "$AUR_HELPER" in
+    yay)    yay -S --needed --noconfirm --answerdiff None --answerclean None "$pkg" ;;
+    paru)   paru -S --needed --noconfirm --skipreview "$pkg" ;;
+    pikaur) pikaur -S --needed --noconfirm "$pkg" ;;
+    *)      return 1 ;;
+  esac
+}
+
+install_aur_from_git() {
+  local pkg="$1"
+  local tmp_aur=""
+  command -v git >/dev/null 2>&1 && command -v makepkg >/dev/null 2>&1 || return 1
+  tmp_aur="$(mktemp -d)" || return 1
+  if git clone --depth=1 "https://aur.archlinux.org/${pkg}.git" "$tmp_aur/$pkg"; then
+    (cd "$tmp_aur/$pkg" && makepkg -si --needed --noconfirm)
+    local rc=$?
+    rm -rf "$tmp_aur"
+    return "$rc"
+  fi
+  rm -rf "$tmp_aur"
+  return 1
+}
+
+if command -v pacman >/dev/null 2>&1 && { ! command -v eww >/dev/null 2>&1 || ! command -v mpvpaper >/dev/null 2>&1; }; then
+  # Auto-bootstrap an AUR helper if none is installed yet
+  if [[ -z "$AUR_HELPER" ]]; then
+    if pacman -Si paru >/dev/null 2>&1; then
+      read -rp "Install AUR helper 'paru' via pacman (needed for eww)? [Y/n] " h_ans
+      if [[ "${h_ans:-Y}" =~ ^[Yy]$ ]]; then
+        sudo pacman -S --needed --noconfirm paru && AUR_HELPER="paru" || true
       fi
-      if ! command -v mpvpaper >/dev/null 2>&1; then
-        "$AUR_HELPER" -S --needed mpvpaper || echo "Note: optional 'mpvpaper' skipped (static/GIF/WebP wallpapers still work via awww)."
+    elif pacman -Si yay >/dev/null 2>&1; then
+      read -rp "Install AUR helper 'yay' via pacman (needed for eww)? [Y/n] " h_ans
+      if [[ "${h_ans:-Y}" =~ ^[Yy]$ ]]; then
+        sudo pacman -S --needed --noconfirm yay && AUR_HELPER="yay" || true
+      fi
+    elif [[ $EUID -ne 0 ]]; then
+      read -rp "No AUR helper found. Build and install 'yay-bin' from AUR (needed for eww)? [Y/n] " h_ans
+      if [[ "${h_ans:-Y}" =~ ^[Yy]$ ]]; then
+        sudo pacman -S --needed --noconfirm base-devel git || true
+        if install_aur_from_git yay-bin; then
+          AUR_HELPER="yay"
+        fi
       fi
     fi
   fi
-else
-  if ! command -v eww >/dev/null 2>&1; then
-    echo "Warning: no AUR helper (yay/paru) found, and 'eww' is not installed."
-    echo "         Install eww from AUR for the panel:       yay -S eww"
-    echo "         (Optional live video wallpapers:            yay -S mpvpaper)"
+
+  read -rp "Install missing panel/video packages (eww + optional mpvpaper) via AUR${AUR_HELPER:+ ($AUR_HELPER)}? [Y/n] " aur_ans
+  if [[ "${aur_ans:-Y}" =~ ^[Yy]$ ]]; then
+    if ! command -v eww >/dev/null 2>&1; then
+      # Avoid interactive cargo provider prompt (rust vs rustup) during eww build
+      if ! command -v cargo >/dev/null 2>&1 && pacman -Si rust >/dev/null 2>&1; then
+        sudo pacman -S --needed --noconfirm rust || true
+      fi
+      if [[ -n "$AUR_HELPER" ]]; then
+        install_aur_pkg eww \
+          || install_aur_pkg eww-git \
+          || { [[ $EUID -ne 0 ]] && install_aur_from_git eww; } \
+          || echo "Warning: failed to install 'eww' (needed for top/bottom bar)."
+      elif [[ $EUID -ne 0 ]]; then
+        install_aur_from_git eww \
+          || echo "Warning: failed to install 'eww' from AUR (needed for top/bottom bar)."
+      else
+        echo "Warning: cannot build AUR package 'eww' as root. Run ./install.sh as a normal user with sudo."
+      fi
+    fi
+    if ! command -v mpvpaper >/dev/null 2>&1; then
+      if pacman -Si mpvpaper >/dev/null 2>&1; then
+        sudo pacman -S --needed --noconfirm mpvpaper \
+          || echo "Note: optional 'mpvpaper' skipped (static/GIF/WebP wallpapers still work via awww)."
+      elif [[ -n "$AUR_HELPER" ]]; then
+        install_aur_pkg mpvpaper \
+          || echo "Note: optional 'mpvpaper' skipped (static/GIF/WebP wallpapers still work via awww)."
+      elif [[ $EUID -ne 0 ]]; then
+        install_aur_from_git mpvpaper \
+          || echo "Note: optional 'mpvpaper' skipped (static/GIF/WebP wallpapers still work via awww)."
+      fi
+    fi
   fi
+elif [[ -z "$AUR_HELPER" ]] && ! command -v eww >/dev/null 2>&1; then
+  echo "Warning: no AUR helper (yay/paru) found, and 'eww' is not installed."
+  echo "         Install eww from AUR for the panel:       yay -S eww"
+  echo "         (Optional live video wallpapers:            yay -S mpvpaper)"
 fi
 
 echo "==> Preflight: verifying required dependencies before modifying ~/.config..."

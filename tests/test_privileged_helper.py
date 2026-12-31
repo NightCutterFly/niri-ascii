@@ -306,6 +306,23 @@ class HelperCliValidationTests(unittest.TestCase):
             0,
         )
 
+    def test_lenovo_conservation_validation_and_write(self):
+        cons_dir = self.root / "sys/bus/platform/drivers/ideapad_acpi/VPC2004:00"
+        cons_dir.mkdir(parents=True)
+        cons = cons_dir / "conservation_mode"
+        cons.write_text("0\n", encoding="utf-8")
+
+        r1 = self._run_helper("lenovo-conservation", "1")
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertEqual(cons.read_text(encoding="utf-8"), "1\n")
+
+        r0 = self._run_helper("lenovo-conservation", "0")
+        self.assertEqual(r0.returncode, 0, r0.stderr)
+        self.assertEqual(cons.read_text(encoding="utf-8"), "0\n")
+
+        self.assertNotEqual(self._run_helper("lenovo-conservation", "2").returncode, 0)
+        self.assertNotEqual(self._run_helper("lenovo-conservation", "../x").returncode, 0)
+
     def test_root_ignores_test_mode_source_guard(self):
         src = HELPER_PATH.read_text(encoding="utf-8")
         self.assertIn("_TEST_MODE = (not _IS_ROOT)", src)

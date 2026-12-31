@@ -72,15 +72,23 @@ Opens automatically on first login (can be toggled off or reopened anytime via `
 
 ## Quick Install (Arch Linux / CachyOS)
 
-> **Recommended base:** [CachyOS](https://cachyos.org/) or Arch Linux with `pacman` and an AUR helper (`paru` or `yay`).
+> **Recommended base:** [CachyOS](https://cachyos.org/) or Arch Linux with `pacman` (if `yay`/`paru` is missing, `install.sh` offers to install it automatically to fetch `eww` and `mpvpaper`).
+
+### One-command install from GitHub
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/main/bootstrap.sh)
+```
+
+### Or clone a specific release tag manually
 
 ```bash
 git clone --branch v0.1.0-alpha.2 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
 ```
 
 What `install.sh` does:
-1. Optionally installs required and optional official packages via `pacman` (`niri`, `xwayland-satellite`, `rofi`, `swaync`, `kitty`, `awww`, `gtk4`, `libadwaita`, `gcc`, `wayland-protocols`, `libxkbcommon`, etc.).
-2. Optionally installs `eww` (required for the panel) and `mpvpaper` (optional, for video wallpapers) via `paru`/`yay`/`pikaur`.
+1. Optionally installs required and optional official packages via `pacman` (`niri`, `xwayland-satellite`, `rofi`, `swaync`, `kitty`, `awww`, `gtk4`, `libadwaita`, `gcc`, `wayland-protocols`, `libxkbcommon`, `gtk4-layer-shell`, `wl-mirror`, and `mpvpaper` when available in repo).
+2. Automatically checks/bootstraps an AUR helper (`paru`/`yay`) if missing, pre-installs `rust` to avoid interactive `cargo` prompts, and installs `eww` (with `eww-git` / direct AUR fallback) and optional `mpvpaper`.
 3. Runs a **dependency preflight check** — if any required command, Python module, or C build library is missing, the installer aborts **before** creating backups or modifying `~/.config`.
 4. Backs up your existing managed `~/.config/*` directories to a unique `~/.config-backup-<timestamp>-<id>` directory and preserves personal Theme Hub JSON state files (including `themes/99-wallpaper.json`).
 5. Installs all configs with portable `$HOME` paths, compiles `ascii-lock` and the optional Telegram Wayland WebKit shim, validates the Niri config, and reloads the live session (`install.sh` never replaces your system Display Manager automatically; experimental Greetd setup is opt-in via `install-login.sh`). If `apply.py`, `niri validate`, or an earlier file step fails, `install.sh` automatically rolls back managed `~/.config/*` directories and tracked installer files in `~/.local/{bin,lib,share/applications}` and `~/.config/wireplumber/wireplumber.conf.d/51-usb-soft-mixer.conf` (restoring prior files or removing newly created ones). **Rollback boundaries:** system packages installed via `pacman`/AUR, `input` group membership, and empty user media/cache folders are **not** automatically reverted.

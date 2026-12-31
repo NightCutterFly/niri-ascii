@@ -45,6 +45,7 @@ class BacklightDevice:
     actual_brightness: int | None
     writable: bool
     display_linked: bool
+    connector_enabled: bool | None = None
 
     @property
     def percent(self) -> int:
@@ -63,6 +64,7 @@ class BacklightDevice:
             "percent": self.percent,
             "writable": self.writable,
             "display_linked": self.display_linked,
+            "connector_enabled": self.connector_enabled,
         }
 
 
@@ -120,6 +122,8 @@ def discover_backlights(sysroot: str = "") -> list[BacklightDevice]:
         act = _read_int(entry / "actual_brightness")
         writable = os.access(br_path, os.W_OK)
         linked = _is_display_linked(entry)
+        en_txt = _read_txt(entry / "device" / "enabled").lower()
+        conn_en: bool | None = True if en_txt == "enabled" else (False if en_txt == "disabled" else None)
         devices.append(
             BacklightDevice(
                 name=entry.name,
@@ -130,6 +134,7 @@ def discover_backlights(sysroot: str = "") -> list[BacklightDevice]:
                 actual_brightness=act,
                 writable=writable,
                 display_linked=linked,
+                connector_enabled=conn_en,
             )
         )
     return devices
@@ -153,9 +158,14 @@ def select_backlight(
             if d.name == pref:
                 return d
 
-    # Приоритет: тип (raw > platform > firmware) -> связь с DRM-дисплеем -> доступность записи -> имя
+    # Приоритет: активный коннектор (enabled > unknown > disabled) -> тип (raw > platform > firmware)
+    # -> связь с DRM-дисплеем -> доступность записи -> имя
+    def _en_rank(v: bool | None) -> int:
+        return 0 if v is True else (1 if v is None else 2)
+
     devs.sort(
         key=lambda d: (
+            _en_rank(d.connector_enabled),
             -TYPE_RANK.get(d.bl_type, 0),
             0 if d.display_linked else 1,
             0 if d.writable else 1,
@@ -243,9 +253,10 @@ def set_brightness(
             last_err = f"ошибка записи в {br_path}: {exc}"
 
     # 2. Если прямой записи нет — пробуем brightnessctl (через systemd-logind)
+    # Передаём точное вычисленное raw-значение, чтобы избежать расхождений округления при read-back
     if not wrote and allow_brightnessctl:
         runner = brightnessctl_runner or _default_brightnessctl_runner
-        rc, out, err = runner(dev.name, spec)
+        rc, out, err = runner(dev.name, str(target_raw))
         if rc == 0:
             wrote = True
         else:

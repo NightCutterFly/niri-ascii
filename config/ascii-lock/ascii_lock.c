@@ -744,11 +744,19 @@ static void read_battery(void) {
     if (!d) return;
     struct dirent *de;
     while ((de = readdir(d))) {
-        if (strncmp(de->d_name, "BAT", 3)) continue;
-        char p[300], st[32] = "";
+        if (de->d_name[0] == '.') continue;
+        char p[320], typ[32] = "", scope[32] = "", st[32] = "";
         int cap = -1;
-        snprintf(p, sizeof p, "/sys/class/power_supply/%s/capacity", de->d_name);
+        snprintf(p, sizeof p, "/sys/class/power_supply/%s/type", de->d_name);
         FILE *f = fopen(p, "r");
+        if (f) { if (fscanf(f, "%31s", typ) != 1) typ[0] = 0; fclose(f); }
+        if (strcmp(typ, "Battery") != 0) continue;
+        snprintf(p, sizeof p, "/sys/class/power_supply/%s/scope", de->d_name);
+        f = fopen(p, "r");
+        if (f) { if (fscanf(f, "%31s", scope) != 1) scope[0] = 0; fclose(f); }
+        if (strcasecmp(scope, "Device") == 0) continue;
+        snprintf(p, sizeof p, "/sys/class/power_supply/%s/capacity", de->d_name);
+        f = fopen(p, "r");
         if (f) { if (fscanf(f, "%d", &cap) != 1) cap = -1; fclose(f); }
         snprintf(p, sizeof p, "/sys/class/power_supply/%s/status", de->d_name);
         f = fopen(p, "r");

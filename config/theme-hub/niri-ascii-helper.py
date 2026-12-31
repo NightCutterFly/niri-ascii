@@ -186,6 +186,35 @@ def cmd_battery_limit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lenovo_conservation(args: argparse.Namespace) -> int:
+    if args.value not in ("0", "1"):
+        return _die(f"ожидалось 0 или 1, получено: {args.value!r}")
+    drv_root = _syspath("/sys/bus/platform/drivers/ideapad_acpi")
+    if not drv_root.is_dir():
+        return _die(f"драйвер {drv_root} не найден", 1)
+    target: Path | None = None
+    for entry in sorted(drv_root.iterdir()):
+        cand = entry / "conservation_mode"
+        if cand.exists() or cand.is_symlink():
+            target = cand
+            break
+    if target is None:
+        return _die("интерфейс conservation_mode не найден", 1)
+    try:
+        real_target = target.resolve(strict=True)
+    except OSError as exc:
+        return _die(f"не удалось проверить conservation_mode: {exc}", 1)
+    if real_target.name != "conservation_mode" or not real_target.is_file():
+        return _die("недопустимый путь conservation_mode")
+    if not _TEST_MODE and not str(real_target).startswith("/sys/"):
+        return _die("путь conservation_mode выходит за пределы /sys")
+    try:
+        _write_sysfs_file(target, f"{args.value}\n")
+    except OSError as exc:
+        return _die(f"ошибка записи conservation_mode: {exc}", 1)
+    return 0
+
+
 def cmd_gpu_install_backend(_args: argparse.Namespace) -> int:
     script = _resolve_helper_script("install-gpu-policy.sh")
     if script is None:
@@ -676,6 +705,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("battery")
     s.add_argument("percent", type=int)
     s.set_defaults(func=cmd_battery_limit)
+
+    s = sub.add_parser("lenovo-conservation")
+    s.add_argument("value")
+    s.set_defaults(func=cmd_lenovo_conservation)
 
     s = sub.add_parser("gpu-install-backend")
     s.set_defaults(func=cmd_gpu_install_backend)

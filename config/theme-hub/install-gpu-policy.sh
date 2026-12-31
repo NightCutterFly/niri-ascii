@@ -10,11 +10,15 @@ if [[ $EUID -eq 0 ]]; then
   POLICY_CONF="/etc/gpu-power-policy.conf"
   SHARE_DIR="/usr/local/share/niri-ascii"
   PM_CONF="/etc/modprobe.d/nvidia-pm.conf"
+  SYSTEMD_DIR="/etc/systemd/system"
+  UDEV_DIR="/etc/udev/rules.d"
 elif [[ "${GPU_POLICY_SKIP_ROOT_CHECK:-0}" == "1" ]]; then
   TARGET="${GPU_POLICY_TARGET:-/usr/local/bin/gpu-power-state.sh}"
   POLICY_CONF="${GPU_POLICY_CONF:-/etc/gpu-power-policy.conf}"
   SHARE_DIR="${GPU_POLICY_SHARE_DIR:-/usr/local/share/niri-ascii}"
   PM_CONF="${GPU_POLICY_PM_CONF:-/etc/modprobe.d/nvidia-pm.conf}"
+  SYSTEMD_DIR="${GPU_POLICY_SYSTEMD_DIR:-/etc/systemd/system}"
+  UDEV_DIR="${GPU_POLICY_UDEV_DIR:-/etc/udev/rules.d}"
 else
   echo "Запустите скрипт с правами root: sudo $0" >&2
   exit 1
@@ -249,7 +253,57 @@ EOF
   echo "OK: создан $PM_CONF (NVreg_PreserveVideoMemoryAllocations=1)."
 fi
 
+# Устанавливаем универсальные systemd-юниты и udev-правило для авто-переключения dGPU
+# (ATTR{type}=="Mains" работает на Lenovo AC/AC0/ADP0/ADP1/ACAD, ASUS, Dell, HP и игнорирует USB-C ucsi-source-psy)
+install -d -m 0755 "$SYSTEMD_DIR" "$UDEV_DIR"
+
+cat > "$SYSTEMD_DIR/gpu-power-apply.service" <<'EOF'
+[Unit]
+Description=Power source policy: dGPU on AC / off on battery, power profile
+After=systemd-udevd.service systemd-modules-load.service
+Before=display-manager.service sleep.target shutdown.target
+Conflicts=sleep.target shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gpu-power-state.sh auto
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 "$SYSTEMD_DIR/gpu-power-apply.service"
+
+cat > "$SYSTEMD_DIR/gpu-power-apply.timer" <<'EOF'
+[Unit]
+Description=Periodically reconcile dGPU power state (self-healing)
+
+[Timer]
+OnBootSec=10
+OnUnitInactiveSec=30
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target
+EOF
+chmod 644 "$SYSTEMD_DIR/gpu-power-apply.timer"
+
+cat > "$UDEV_DIR/99-gpu-power.rules" <<'EOF'
+# Любое изменение состояния сетевого адаптера (Mains: AC/AC0/ADP0/ADP1/ACAD) -> применить политику питания.
+# Решение принимает gpu-power-state.sh по ФАКТИЧЕСКОМУ состоянию питания, игнорируя USB-C ucsi-source-psy.
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="add|change", RUN+="/usr/bin/systemctl --no-block start gpu-power-apply.service"
+EOF
+chmod 644 "$UDEV_DIR/99-gpu-power.rules"
+echo "OK: установлены $SYSTEMD_DIR/gpu-power-apply.{service,timer} и $UDEV_DIR/99-gpu-power.rules"
+
 if [[ "${GPU_POLICY_SKIP_SYSTEMCTL:-0}" != "1" ]] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable gpu-power-apply.service gpu-power-apply.timer >/dev/null 2>&1 && echo "OK: включены gpu-power-apply.service и gpu-power-apply.timer" || true
+  systemctl start gpu-power-apply.timer >/dev/null 2>&1 || true
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+  fi
   for svc in nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service; do
     unit_out="$(systemctl list-unit-files "$svc" --no-legend 2>/dev/null || true)"
     if grep -q "$svc" <<< "$unit_out"; then

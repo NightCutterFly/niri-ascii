@@ -123,6 +123,55 @@ class TestBatteryCtl(unittest.TestCase):
         self.assertEqual(res.battery_name, "CMB0")
         self.assertEqual(res.actual_value, 60)
 
+    def test_8_lenovo_conservation_mode_direct_and_threshold_fallback(self) -> None:
+        _add_battery(self.root, "BAT0", capacity=72, threshold=None)
+        cons_dir = self.root / "sys/bus/platform/drivers/ideapad_acpi/VPC2004:00"
+        cons_dir.mkdir(parents=True, exist_ok=True)
+        cons_file = cons_dir / "conservation_mode"
+        cons_file.write_text("0\n")
+
+        val, p = bctl.read_lenovo_conservation(sysroot=str(self.root))
+        self.assertFalse(val)
+        self.assertEqual(p, cons_file)
+
+        # set_charge_threshold(80) enables conservation_mode=1
+        res_on = bctl.set_charge_threshold(80, sysroot=str(self.root))
+        self.assertTrue(res_on.ok)
+        self.assertEqual(res_on.battery_name, "Lenovo")
+        self.assertEqual(cons_file.read_text().strip(), "1")
+
+        # set_charge_threshold(100) disables conservation_mode=0
+        res_off = bctl.set_charge_threshold(100, sysroot=str(self.root))
+        self.assertTrue(res_off.ok)
+        self.assertEqual(cons_file.read_text().strip(), "0")
+
+    def test_9_lenovo_conservation_mode_readonly_uses_privileged_writer(self) -> None:
+        _add_battery(self.root, "BAT0", capacity=72, threshold=None)
+        cons_dir = self.root / "sys/bus/platform/drivers/ideapad_acpi/VPC2004:00"
+        cons_dir.mkdir(parents=True, exist_ok=True)
+        cons_file = cons_dir / "conservation_mode"
+        cons_file.write_text("0\n")
+        os.chmod(cons_file, 0o444)
+
+        calls: list[tuple[Path, int]] = []
+
+        def fake_priv(path: Path, val: int) -> tuple[bool, str]:
+            calls.append((path, val))
+            os.chmod(path, 0o644)
+            path.write_text(f"{val}\n")
+            os.chmod(path, 0o444)
+            return True, ""
+
+        try:
+            res = bctl.set_lenovo_conservation(True, sysroot=str(self.root), privileged_writer=fake_priv)
+            if os.geteuid() != 0:
+                self.assertTrue(res.ok)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0][1], 1)
+                self.assertEqual(cons_file.read_text().strip(), "1")
+        finally:
+            os.chmod(cons_file, 0o644)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

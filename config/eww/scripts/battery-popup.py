@@ -101,6 +101,15 @@ def get_health(bat):
     return "нет данных"
 
 
+def _lenovo_conservation_state():
+    for p in sorted(glob.glob("/sys/bus/platform/drivers/ideapad_acpi/*/conservation_mode")):
+        if os.path.isfile(p):
+            v = read_text(p)
+            if v in ("0", "1"):
+                return v == "1"
+    return None
+
+
 def get_limit(bat):
     val = read_text(f"{bat}/charge_control_end_threshold")
     if val.isdigit():
@@ -110,6 +119,9 @@ def get_limit(bat):
         m = re.search(r"(?:limit|threshold)[^0-9]{0,24}(\d{1,3})", out, re.I)
         if m:
             return m.group(1)
+    cons = _lenovo_conservation_state()
+    if cons is not None:
+        return "80" if cons else "100"
     return ""
 
 
@@ -256,6 +268,15 @@ def build_state():
     st_lbl = (STATUS_EN if is_en else STATUS_RU).get(st_raw, st_raw)
     health = get_health(bat)
     limit = get_limit(bat)
+    has_thr = os.path.exists(f"{bat}/charge_control_end_threshold")
+    cons = _lenovo_conservation_state() if (not has_thr and not shutil.which("asusctl")) else None
+    limit_mode = "lenovo_conservation" if cons is not None else ("threshold" if limit else "")
+    if cons is True:
+        limit_label = "~80% (Eco)"
+    elif limit:
+        limit_label = f"{limit}%"
+    else:
+        limit_label = "n/a" if is_en else "не определён"
     power_text, gpu_label, gpu_text = get_gpu_and_power(bat, st_raw, is_en=is_en)
     active_prof, est = get_profiles()
 
@@ -264,7 +285,8 @@ def build_state():
         "bar": bat_bar,
         "health": health,
         "limit": limit,
-        "limit_label": f"{limit}%" if limit else ("n/a" if is_en else "не определён"),
+        "limit_mode": limit_mode,
+        "limit_label": limit_label,
         "power": power_text,
         "gpu_label": gpu_label,
         "gpu": gpu_text,
@@ -325,8 +347,17 @@ def main():
         except ImportError:
             notify("Модуль battery_ctl недоступен")
             return
+        helper = "/usr/local/libexec/niri-ascii/niri-ascii-helper"
+        priv_writer = None
+        if os.path.isfile(helper) and os.access(helper, os.X_OK) and shutil.which("pkexec"):
+            def _priv_write(p, v):
+                args = ["lenovo-conservation", str(v)] if p.name == "conservation_mode" else ["battery-limit", p.parent.name, str(v)]
+                rc, out, err = run(["pkexec", helper, *args], timeout=15)
+                return rc == 0, (err or out)
+            priv_writer = _priv_write
         res = _bctl.set_charge_threshold(
             lim,
+            privileged_writer=priv_writer,
             asusctl_runner=_bctl.default_asusctl_runner if shutil.which("asusctl") else None,
         )
         notify(res.message)

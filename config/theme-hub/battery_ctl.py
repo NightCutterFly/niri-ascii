@@ -148,6 +148,94 @@ def read_charge_threshold(
     return _read_int(bat.threshold_path), bat
 
 
+def discover_lenovo_conservation(sysroot: str = "") -> Path | None:
+    """Находит sysfs-файл conservation_mode драйвера ideapad_acpi (Lenovo Legion / IdeaPad / LOQ)."""
+    drv_root = Path(f"{sysroot}/sys/bus/platform/drivers/ideapad_acpi")
+    if not drv_root.is_dir():
+        return None
+    for entry in sorted(drv_root.iterdir()):
+        cand = entry / "conservation_mode"
+        if cand.is_file():
+            return cand
+    return None
+
+
+def read_lenovo_conservation(sysroot: str = "") -> tuple[bool | None, Path | None]:
+    p = discover_lenovo_conservation(sysroot=sysroot)
+    if p is None:
+        return None, None
+    val = _read_int(p)
+    if val is None:
+        return None, p
+    return val != 0, p
+
+
+def set_lenovo_conservation(
+    enabled: bool,
+    sysroot: str = "",
+    privileged_writer: Callable[[Path, int], tuple[bool, str]] | None = None,
+) -> ThresholdResult:
+    """Переключает режим сохранения батареи Lenovo (conservation_mode: 1=вкл ~60–80%, 0=выкл 100%)."""
+    cons_path = discover_lenovo_conservation(sysroot=sysroot)
+    if cons_path is None:
+        return ThresholdResult(
+            ok=False,
+            supported=False,
+            message="Режим сохранения батареи Lenovo (conservation_mode) не найден",
+        )
+    want = 1 if enabled else 0
+    if os.access(cons_path, os.W_OK):
+        try:
+            cons_path.write_text(f"{want}\n", encoding="utf-8")
+        except OSError as exc:
+            return ThresholdResult(
+                ok=False,
+                battery_name="Lenovo",
+                threshold_path=str(cons_path),
+                writable=False,
+                message=f"Ошибка записи в {cons_path}: {exc}",
+            )
+    elif privileged_writer is not None:
+        ok_p, msg_p = privileged_writer(cons_path, want)
+        if not ok_p:
+            return ThresholdResult(
+                ok=False,
+                battery_name="Lenovo",
+                threshold_path=str(cons_path),
+                writable=False,
+                message=f"Не удалось переключить conservation_mode: {msg_p}",
+            )
+    else:
+        return ThresholdResult(
+            ok=False,
+            battery_name="Lenovo",
+            threshold_path=str(cons_path),
+            writable=False,
+            message=f"Нет прав на запись в {cons_path} (атрибут только для чтения)",
+        )
+
+    actual = _read_int(cons_path)
+    if actual != want:
+        return ThresholdResult(
+            ok=False,
+            battery_name="Lenovo",
+            threshold_path=str(cons_path),
+            actual_value=actual,
+            message=f"Изменение conservation_mode не подтвердилось: ожидалось {want}, фактически {actual}",
+        )
+    return ThresholdResult(
+        ok=True,
+        battery_name="Lenovo",
+        threshold_path=str(cons_path),
+        actual_value=80 if enabled else 100,
+        message=(
+            "Режим сохранения батареи Lenovo включён (~60–80%)"
+            if enabled
+            else "Режим сохранения батареи Lenovo выключен (заряд до 100%)"
+        ),
+    )
+
+
 def set_charge_threshold(
     value: int | str,
     battery_name: str | None = None,
@@ -182,6 +270,12 @@ def set_charge_threshold(
 
     targets = [b for b in bats if (not battery_name or b.name == battery_name) and b.supports_threshold]
     if not targets:
+        if not battery_name and discover_lenovo_conservation(sysroot=sysroot) is not None:
+            return set_lenovo_conservation(
+                enabled=(ival < 100),
+                sysroot=sysroot,
+                privileged_writer=privileged_writer,
+            )
         if asusctl_runner is not None:
             ok_a, msg_a = asusctl_runner(ival)
             if ok_a:

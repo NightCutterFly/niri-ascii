@@ -438,8 +438,14 @@ polkit.addRule(function(action, subject) {
 POLKIT
 
 echo "==> 5/5 Настройка групп greeter и переключение Display Manager..."
+if [[ "${ASCII_LOGIN_TEST_MODE:-0}" != "1" ]] && ! id greeter >/dev/null 2>&1 && command -v systemd-sysusers >/dev/null 2>&1; then
+  systemd-sysusers >/dev/null 2>&1 || true
+fi
 if id greeter >/dev/null 2>&1; then
   usermod -aG video,render greeter 2>/dev/null || true
+fi
+if [[ "${ASCII_LOGIN_TEST_MODE:-0}" != "1" && ! -r /etc/pam.d/ascii-lock ]]; then
+  echo "Предупреждение: /etc/pam.d/ascii-lock отсутствует — вход по паролю может не работать (запустите sudo ./install-system-helpers.sh)." >&2
 fi
 rm -f /dev/shm/ascii-login-handoff.bin /dev/shm/ascii-login-handoff.bin.tmp 2>/dev/null || true
 

@@ -268,9 +268,20 @@ apply_media() {
         break
       fi
     done
-    for _p in /usr/share/vulkan/icd.d/radeon_icd*.json /usr/share/vulkan/icd.d/intel_icd*.json; do
-      [[ -f "$_p" ]] && { igpu_icd="$_p"; break; }
-    done
+    if [[ "$igpu_id" == 1002:* ]]; then
+      for _p in /usr/share/vulkan/icd.d/radeon_icd*.json; do
+        [[ -f "$_p" ]] && { igpu_icd="$_p"; break; }
+      done
+    elif [[ "$igpu_id" == 8086:* ]]; then
+      for _p in /usr/share/vulkan/icd.d/intel_icd*.json; do
+        [[ -f "$_p" ]] && { igpu_icd="$_p"; break; }
+      done
+    fi
+    if [[ -z "$igpu_icd" ]]; then
+      for _p in /usr/share/vulkan/icd.d/radeon_icd*.json /usr/share/vulkan/icd.d/intel_icd*.json; do
+        [[ -f "$_p" ]] && { igpu_icd="$_p"; break; }
+      done
+    fi
     for _p in /usr/share/glvnd/egl_vendor.d/*mesa*.json; do
       [[ -f "$_p" ]] && { mesa_egl="$_p"; break; }
     done

@@ -91,6 +91,7 @@ jobs:
       - name: Run ShellCheck on main & test scripts
         run: |
           shellcheck \
+            bootstrap.sh \
             install.sh \
             install-system-helpers.sh \
             update.sh \

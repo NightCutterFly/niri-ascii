@@ -220,12 +220,16 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
             self.assertTrue(ok_c)
 
     def test_8_real_install_gpu_policy_script_and_idempotency(self):
+        systemd_dir = self.root / "etc/systemd/system"
+        udev_dir = self.root / "etc/udev/rules.d"
         env = os.environ.copy()
         env.update({
             "GPU_POLICY_TARGET": str(self.gpu_script),
             "GPU_POLICY_CONF": str(self.policy_conf),
             "GPU_POLICY_PM_CONF": str(self.pm_conf),
             "GPU_POLICY_SHARE_DIR": str(self.handles_dst.parent),
+            "GPU_POLICY_SYSTEMD_DIR": str(systemd_dir),
+            "GPU_POLICY_UDEV_DIR": str(udev_dir),
             "GPU_POLICY_SKIP_ROOT_CHECK": "1",
             "GPU_POLICY_SKIP_SYSTEMCTL": "1",
         })
@@ -237,6 +241,11 @@ class TestGpuBackendDetectionAndApply(unittest.TestCase):
         self.assertTrue(self.policy_conf.is_file())
         self.assertTrue(self.pm_conf.is_file())
         self.assertTrue(self.handles_dst.is_file())
+        self.assertTrue((systemd_dir / "gpu-power-apply.service").is_file())
+        self.assertTrue((systemd_dir / "gpu-power-apply.timer").is_file())
+        udev_rule = udev_dir / "99-gpu-power.rules"
+        self.assertTrue(udev_rule.is_file())
+        self.assertIn('ATTR{type}=="Mains"', udev_rule.read_text(encoding="utf-8"))
 
         # Backend status must now be "ready"
         st = gpu_page.check_gpu_backend_status(
