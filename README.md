@@ -83,7 +83,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/NightCutterFly/niri-ascii/ma
 ### Or clone a specific release tag manually
 
 ```bash
-git clone --branch v0.1.0-alpha.2 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
+git clone --branch v0.1.0-alpha.3 https://github.com/NightCutterFly/niri-ascii.git ~/niri-ascii-dotfiles && cd ~/niri-ascii-dotfiles && chmod +x install.sh && ./install.sh
 ```
 
 What `install.sh` does:
@@ -104,13 +104,13 @@ Update scripts, Theme Hub, Eww bar, layouts, and fixes **without reinstalling pa
 ### Upgrade to a new release tag
 
 ```bash
-TAG=v0.1.0-alpha.2 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull
+TAG=v0.1.0-alpha.3 && cd ~/niri-ascii-dotfiles && git fetch --tags && git checkout --detach "$TAG" && ./update.sh --no-pull
 ```
 
 ### Roll back to a previous release tag
 
 ```bash
-TAG=v0.1.0-alpha.1 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull
+TAG=v0.1.0-alpha.2 && cd ~/niri-ascii-dotfiles && git checkout --detach "$TAG" && ./update.sh --no-pull
 ```
 
 > **Note:** Rolling back restores Niri ASCII dotfiles, scripts, and configs only. It does **not** downgrade or remove system packages (`pacman`/AUR) or GPU/system drivers.
