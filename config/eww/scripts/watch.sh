@@ -25,7 +25,7 @@ update_sink() {
   local out level muted
   out="$(LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)" || return
   [[ -n "$out" ]] || return
-  if grep -q '\[MUTED\]' <<<"$out"; then muted="muted"; else muted="unmuted"; fi
+  if [[ "$out" == *"[MUTED]"* ]]; then muted="muted"; else muted="unmuted"; fi
   if is_dragging volume; then
     eww update "volume_muted=$muted" >/dev/null 2>&1 || true
     return
@@ -39,7 +39,7 @@ update_source() {
   local out muted
   out="$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)" || return
   [[ -n "$out" ]] || return
-  if grep -q '\[MUTED\]' <<<"$out"; then muted="muted"; else muted="unmuted"; fi
+  if [[ "$out" == *"[MUTED]"* ]]; then muted="muted"; else muted="unmuted"; fi
   eww update "mic_muted=$muted" >/dev/null 2>&1 || true
 }
 
@@ -115,43 +115,8 @@ backlight_loop() {
   done
 }
 
-# Самовосстановление: если процесс eww вдруг упал (например баг libdbusmenu в трее),
-# автоматически поднимаем панель заново и синхронизируем значения.
-watchdog_loop() {
-  local eww_pid=""
-  local ns="${NIRI_SOCKET:-}"
-  if [[ -z "$ns" ]]; then
-    ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
-  fi
-  while true; do
-    sleep 3
-    [[ -n "$ns" && ! -S "$ns" ]] && exit 0
-    [[ -f "$CACHE_DIR/switching.lock" ]] && continue
-    if [[ -n "$eww_pid" && -r "/proc/$eww_pid/comm" && "$(<"/proc/$eww_pid/comm")" == "eww" ]]; then
-      continue
-    fi
-    eww_pid="$(pgrep -xo eww 2>/dev/null || true)"
-    [[ -n "$eww_pid" ]] && continue
-    # Повторная проверка через 0.6с, чтобы не мешать плановому перезапуску панели
-    sleep 0.6
-    [[ -n "$ns" && ! -S "$ns" ]] && exit 0
-    [[ -f "$CACHE_DIR/switching.lock" ]] && continue
-    eww_pid="$(pgrep -xo eww 2>/dev/null || true)"
-    [[ -n "$eww_pid" ]] && continue
-    "$CFG/start.sh" >/dev/null 2>&1 || true
-    sleep 0.5
-    eww_pid="$(pgrep -xo eww 2>/dev/null || true)"
-    update_sink
-    update_source
-    update_mic_in_use
-    update_brightness
-    "$CFG/scripts/audio-streams.py" sync >/dev/null 2>&1 || true
-  done
-}
-
 trap 'kill 0 2>/dev/null || true' EXIT INT TERM
 
 audio_loop &
 backlight_loop &
-watchdog_loop &
 wait

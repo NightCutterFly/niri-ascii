@@ -50,3 +50,13 @@ PATH="$MOCK_BIN:$PATH" HOME="$TMP_HOME" BAK_DIR="$BAK_DIR" bash -c '
 [[ "$(cat "$BAK_DIR/theme.kdl")" == "ORIGINAL_THEME" ]] || { echo "FAIL: backup does not contain ORIGINAL_THEME"; exit 1; }
 [[ "$(cat "$TMP_HOME/.config/niri/theme.kdl")" == "ORIGINAL_THEME" ]] || { echo "FAIL: theme.kdl was not restored"; exit 1; }
 echo "PASS: ORIGINAL_THEME backed up before apply.py and restored after failed niri validate"
+
+# Verify update.sh syncs icon-templates and icon-templates-ascii SVG files
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOME_UPD="$TMP_HOME/upd_home"
+mkdir -p "$HOME_UPD"
+HOME="$HOME_UPD" WAYLAND_DISPLAY="" NIRI_INSTALL_SKIP_PRIV_HELPER=1 PATH="$MOCK_BIN:$PATH" \
+  bash "$REPO_ROOT/update.sh" --no-pull >/dev/null 2>&1
+[[ -f "$HOME_UPD/.config/theme-hub/icon-templates/search.svg" ]] || { echo "FAIL: icon-templates/search.svg not synced by update.sh"; exit 1; }
+[[ -f "$HOME_UPD/.config/theme-hub/icon-templates-ascii/search.svg" ]] || { echo "FAIL: icon-templates-ascii/search.svg not synced by update.sh"; exit 1; }
+echo "PASS: update.sh synced icon-templates and icon-templates-ascii SVGs"

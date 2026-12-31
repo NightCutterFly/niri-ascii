@@ -144,6 +144,8 @@ def run_once(grouped: bool = False):
     )
     workspaces: dict[int, dict] = {}
     out_order = _query_output_order() if grouped else {}
+    last_outputs: frozenset[str] = frozenset()
+    last_sys_mtime = -1
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -161,7 +163,15 @@ def run_once(grouped: bool = False):
                 ws_list = ev["WorkspacesChanged"].get("workspaces") or []
                 workspaces = {w["id"]: w for w in ws_list if "id" in w}
                 if grouped:
-                    out_order = _query_output_order()
+                    cur_outputs = frozenset(str(w.get("output") or "") for w in workspaces.values())
+                    try:
+                        cur_mtime = SYS_STATE_PATH.stat().st_mtime_ns if SYS_STATE_PATH.is_file() else 0
+                    except OSError:
+                        cur_mtime = 0
+                    if not out_order or cur_outputs != last_outputs or cur_mtime != last_sys_mtime:
+                        out_order = _query_output_order()
+                        last_outputs = cur_outputs
+                        last_sys_mtime = cur_mtime
                 emit(workspaces.values(), grouped=grouped, output_order=out_order)
             elif "WorkspaceActivated" in ev:
                 info = ev["WorkspaceActivated"]

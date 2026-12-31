@@ -126,6 +126,15 @@ for sub in themes layouts; do
   fi
 done
 
+for sub in icon-templates icon-templates-ascii; do
+  if [[ -d "$REPO_DIR/config/theme-hub/$sub" ]]; then
+    mkdir -p "$HOME/.config/theme-hub/$sub"
+    for f in "$REPO_DIR/config/theme-hub/$sub/"*.svg; do
+      [[ -f "$f" ]] || continue
+      cp -a "$f" "$HOME/.config/theme-hub/$sub/$(basename "$f")"
+    done
+  fi
+done
 # 2. Eww (panel + scripts + icons, rewriting __USER_HOME__ -> $HOME; backup previous files first)
 mkdir -p "$BAK_DIR/eww/scripts"
 for f in eww.yuck eww.scss start.sh; do
@@ -332,7 +341,6 @@ if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   fi
   if command -v eww >/dev/null 2>&1; then
     "$HOME/.config/eww/start.sh" >/dev/null 2>&1 || true
-    eww reload >/dev/null 2>&1 || true
   fi
   if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet wireplumber.service 2>/dev/null; then
     systemctl --user restart wireplumber.service >/dev/null 2>&1 || true
@@ -377,7 +385,7 @@ echo ""
 echo "============================================================"
 echo "  Update complete!"
 echo "  Preserved: Theme Hub state, niri/settings.kdl, VPN/Xray,"
-echo "             rofi/top-apps.json, ascii-lock/config.json."
+echo "             rofi/*.json & custom/, ascii-lock/config.json."
 echo "  Backup of previous config.kdl & Eww files:"
 echo "    $BAK_DIR"
 echo "============================================================"

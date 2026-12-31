@@ -28,10 +28,24 @@ def _load_system_pages():
     if str(THEME_HUB_DIR) not in sys.path:
         sys.path.insert(0, str(THEME_HUB_DIR))
 
-    if "gi" not in sys.modules:
+    _need_stub = False
+    try:
+        import gi  # noqa: F401
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: F401
+    except (ImportError, ValueError, AttributeError):
+        _need_stub = True
+
+    if _need_stub:
         gi_mod = types.ModuleType("gi")
         gi_mod.require_version = lambda *_a, **_kw: None
         repo_mod = types.ModuleType("gi.repository")
+
+        class _StubObj:
+            def __init__(self, *args, **kwargs):
+                pass
+
         class _StubNS:
             PreferencesPage = object
             Window = object
@@ -40,9 +54,9 @@ def _load_system_pages():
             def __getattr__(self, name: str):
                 if name.startswith("KEY_"):
                     return 0
-                return object
+                return _StubObj
 
-        for nm in ("Adw", "Gdk", "GLib", "Gtk"):
+        for nm in ("Adw", "Gdk", "Gio", "GLib", "GObject", "Gtk", "Pango"):
             setattr(repo_mod, nm, _StubNS())
         gi_mod.repository = repo_mod
         sys.modules["gi"] = gi_mod

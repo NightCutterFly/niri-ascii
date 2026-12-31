@@ -775,11 +775,11 @@ def run_daemon() -> None:
     # или от розетки с выгруженной dGPU — показываем уведомление с кнопкой переключения!
     threading.Thread(target=_run_prompt, args=(_prompt_dgpu_mismatch, True), daemon=True).start()
 
-    while True:
-        time.sleep(2.0)
+    def _handle_ac_check() -> None:
+        nonlocal last_ac
         cur_ac = ac_online()
         if cur_ac is None or cur_ac == last_ac:
-            continue
+            return
         prev = last_ac
         last_ac = cur_ac
         if prev == 1 and cur_ac == 0:
@@ -790,6 +790,36 @@ def run_daemon() -> None:
             if WP_CTL.is_file():
                 subprocess.Popen([str(WP_CTL), "power-sync"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             threading.Thread(target=_run_prompt, args=(_prompt_dgpu_mismatch, False), daemon=True).start()
+
+    while True:
+        if shutil.which("udevadm"):
+            proc = None
+            try:
+                proc = subprocess.Popen(
+                    ["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    bufsize=1,
+                )
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    if "power_supply" in line:
+                        _handle_ac_check()
+            except Exception:
+                pass
+            finally:
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=1.5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+            time.sleep(5.0)
+            _handle_ac_check()
+        else:
+            time.sleep(5.0)
+            _handle_ac_check()
 
 
 def main() -> int:

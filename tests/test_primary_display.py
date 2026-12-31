@@ -28,7 +28,16 @@ def _load_bar_fit():
 
 def _stub_gtk_modules():
     """Minimal GTK/Adw stubs so extra_pages/system_pages can be imported in headless CI."""
-    if "gi" in sys.modules:
+    _need_stub = False
+    try:
+        import gi  # noqa: F401
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: F401
+    except (ImportError, ValueError, AttributeError):
+        _need_stub = True
+
+    if not _need_stub:
         return
 
     class _StubObj:
@@ -36,17 +45,19 @@ def _stub_gtk_modules():
             pass
 
     class _StubNS:
-        def __getattr__(self, _name):
-            return _StubObj
+        PreferencesPage = object
+        Window = object
+        Dialog = object
+
+        def __getattr__(self, name: str):
+            return 0 if name.startswith("KEY_") else _StubObj
 
     gi_mod = types.ModuleType("gi")
     gi_mod.require_version = lambda *_a, **_kw: None
     repo_mod = types.ModuleType("gi.repository")
-    repo_mod.Gtk = _StubNS()
-    repo_mod.Adw = _StubNS()
-    repo_mod.Gdk = _StubNS()
-    repo_mod.GLib = _StubNS()
-    repo_mod.Gio = _StubNS()
+    for _nm in ("Adw", "Gdk", "Gio", "GLib", "GObject", "Gtk", "Pango"):
+        setattr(repo_mod, _nm, _StubNS())
+    gi_mod.repository = repo_mod
     sys.modules["gi"] = gi_mod
     sys.modules["gi.repository"] = repo_mod
 
@@ -144,6 +155,36 @@ class PrimaryDisplayBarFitTests(unittest.TestCase):
         }
         self.assertEqual(self.bf.get_logical_width(outputs, "HDMI-A-1"), 1280)
         self.assertEqual(self.bf.get_logical_width(outputs, "DP-99"), 1920)
+
+
+class DisplayFailsafeHotplugSignatureTests(unittest.TestCase):
+    def test_unchanged_outputs_skip_redundant_sync(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "display_failsafe_mod", THEME_HUB_DIR / "display-failsafe.py"
+        )
+        assert spec and spec.loader
+        df = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(df)
+
+        outputs = {
+            "eDP-1": {"model": "PanelA", "logical": {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1.0}},
+        }
+        with mock.patch.object(df, "get_niri_outputs", return_value=outputs), \
+             mock.patch.object(df, "sync_primary_on_hotplug") as sync_mock:
+            _rec, _msg, sig1 = df.check_and_recover_with_sig(last_sig=None)
+            self.assertEqual(sync_mock.call_count, 1)
+            _rec, _msg, sig2 = df.check_and_recover_with_sig(last_sig=sig1)
+            self.assertEqual(sync_mock.call_count, 1)
+            self.assertEqual(sig1, sig2)
+
+            outputs_changed = {
+                "eDP-1": {"model": "PanelA", "logical": {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1.25}},
+            }
+            with mock.patch.object(df, "get_niri_outputs", return_value=outputs_changed):
+                _rec, _msg, sig3 = df.check_and_recover_with_sig(last_sig=sig2)
+            self.assertEqual(sync_mock.call_count, 2)
+            self.assertNotEqual(sig2, sig3)
 
 
 class PrimaryDisplayThemeHubTests(unittest.TestCase):

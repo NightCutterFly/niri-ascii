@@ -28,7 +28,16 @@ def _load_module(name: str, path: Path):
 
 
 def _stub_gtk_modules():
-    if "gi" in sys.modules:
+    _need_stub = False
+    try:
+        import gi  # noqa: F401
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: F401
+    except (ImportError, ValueError, AttributeError):
+        _need_stub = True
+
+    if not _need_stub:
         return
 
     class _StubObj:
@@ -36,17 +45,19 @@ def _stub_gtk_modules():
             pass
 
     class _StubNS:
-        def __getattr__(self, _name):
-            return _StubObj
+        PreferencesPage = object
+        Window = object
+        Dialog = object
+
+        def __getattr__(self, name: str):
+            return 0 if name.startswith("KEY_") else _StubObj
 
     gi_mod = types.ModuleType("gi")
     gi_mod.require_version = lambda *_a, **_kw: None
     repo_mod = types.ModuleType("gi.repository")
-    repo_mod.Gtk = _StubNS()
-    repo_mod.Adw = _StubNS()
-    repo_mod.Gdk = _StubNS()
-    repo_mod.GLib = _StubNS()
-    repo_mod.Gio = _StubNS()
+    for _nm in ("Adw", "Gdk", "Gio", "GLib", "GObject", "Gtk", "Pango"):
+        setattr(repo_mod, _nm, _StubNS())
+    gi_mod.repository = repo_mod
     sys.modules["gi"] = gi_mod
     sys.modules["gi.repository"] = repo_mod
 

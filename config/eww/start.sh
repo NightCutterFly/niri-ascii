@@ -10,9 +10,17 @@
 set -u
 
 CFG="$HOME/.config/eww"
-CUR_WD="${WAYLAND_DISPLAY:-}"
 if [[ -z "${NIRI_SOCKET:-}" || ! -S "${NIRI_SOCKET:-}" ]]; then
-  _live_ns="$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock 2>/dev/null | head -n1 || true)"
+  _live_ns=""
+  _live_ns_mtime=0
+  for _cand in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/niri.*.sock; do
+    [[ -S "$_cand" ]] || continue
+    _m="$(stat -c '%Y' "$_cand" 2>/dev/null || echo 0)"
+    if (( _m >= _live_ns_mtime )); then
+      _live_ns_mtime="$_m"
+      _live_ns="$_cand"
+    fi
+  done
   [[ -n "$_live_ns" ]] && export NIRI_SOCKET="$_live_ns"
 fi
 CUR_NS="${NIRI_SOCKET:-}"
@@ -122,11 +130,27 @@ _amode="off"
 _ulang="ru"
 [[ -r "$HOME/.cache/eww/ascii-mode" ]] && read -r _amode < "$HOME/.cache/eww/ascii-mode" 2>/dev/null || true
 [[ -r "$HOME/.cache/eww/lang" ]] && read -r _ulang < "$HOME/.cache/eww/lang" 2>/dev/null || true
-timeout 1.5 eww update \
-  "ascii_mode=$_amode" \
-  "ui_lang=$_ulang" \
-  "date_text=$("$CFG/scripts/bar-tick.sh" 2>/dev/null || true)" \
-  "sys_stats=$("$CFG/scripts/sys-stats.sh" 2>/dev/null || true)" >/dev/null 2>&1 || true
+_upd_args=(
+  "ascii_mode=$_amode"
+  "ui_lang=$_ulang"
+  "date_text=$("$CFG/scripts/bar-tick.sh" 2>/dev/null || true)"
+  "sys_stats=$("$CFG/scripts/sys-stats.sh" 2>/dev/null || true)"
+)
+if [[ "$need_restart" -eq 1 ]]; then
+  _sink_out="$(LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || true)"
+  if [[ -n "$_sink_out" ]]; then
+    [[ "$_sink_out" == *"[MUTED]"* ]] && _upd_args+=("volume_muted=muted") || _upd_args+=("volume_muted=unmuted")
+    _vol="$(LC_ALL=C awk '/Volume:/ {v=int($2*100+0.5); if(v<0)v=0; if(v>100)v=100; print v; exit}' <<<"$_sink_out")"
+    [[ -n "$_vol" ]] && _upd_args+=("volume_level=$_vol")
+  fi
+  _src_out="$(LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null || true)"
+  if [[ -n "$_src_out" ]]; then
+    [[ "$_src_out" == *"[MUTED]"* ]] && _upd_args+=("mic_muted=muted") || _upd_args+=("mic_muted=unmuted")
+  fi
+  _bri="$("$CFG/scripts/brightness.sh" 2>/dev/null || true)"
+  [[ "$_bri" =~ ^[0-9]+$ ]] && _upd_args+=("brightness_level=$_bri")
+fi
+timeout 1.5 eww update "${_upd_args[@]}" >/dev/null 2>&1 || true
 python3 "$CFG/scripts/bar-fit.py" >/dev/null 2>&1 || true
 python3 "$CFG/scripts/audio-streams.py" sync >/dev/null 2>&1 &
 

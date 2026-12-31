@@ -183,7 +183,7 @@ apply_awww_image() {
       args+=(-o "$out")
     fi
     local err_f
-    err_f="$(mktemp /tmp/wp-awww-err.XXXXXX)"
+    err_f="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/wp-awww-err.XXXXXX")"
     if "$BG_CLI" "${args[@]}" </dev/null >/dev/null 2>"$err_f"; then
       rm -f "$err_f"
       return 0
@@ -289,7 +289,7 @@ apply_media() {
     [[ -n "$igpu_id" ]] && env_args+=("MESA_VK_DEVICE_SELECT=${igpu_id}!")
 
     local err_f
-    err_f="$(mktemp /tmp/wp-mpv-err.XXXXXX)"
+    err_f="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/wp-mpv-err.XXXXXX")"
     setsid -f env "${env_args[@]}" \
       mpvpaper -p -o "no-audio loop hwdec=vaapi,vaapi-copy panscan=${panscan}" "$mpv_out" "$file" </dev/null >/dev/null 2>"$err_f"
     sleep 0.4

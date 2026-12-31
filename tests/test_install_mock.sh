@@ -73,23 +73,31 @@ OUT2="$(printf 'n\n' | HOME="$HOME2" PATH="$MOCK2" WAYLAND_DISPLAY="" /usr/bin/b
 grep -q "Greetd login integration is experimental and optional" <<< "$OUT2" || { echo "FAIL 2: missing Alpha greetd note"; exit 1; }
 echo "PASS 2: fresh installation succeeded in isolated HOME"
 
-# 3. Installation over existing config + backup creation + state & 99-wallpaper.json preservation + backup restoration
+# 3. Installation over existing config + backup creation + state & 99-wallpaper.json & rofi preservation + backup restoration
 echo "OLD_NIRI_CFG" > "$HOME2/.config/niri/custom-user.kdl"
 echo '{"theme":"custom"}' > "$HOME2/.config/theme-hub/state.json"
-mkdir -p "$HOME2/.config/theme-hub/themes"
+mkdir -p "$HOME2/.config/theme-hub/themes" "$HOME2/.config/rofi/custom"
 echo '{"name":"WallpaperTheme"}' > "$HOME2/.config/theme-hub/themes/99-wallpaper.json"
+echo '{"pinned":["firefox.desktop"]}' > "$HOME2/.config/rofi/top-apps.json"
+echo '{"tabs":["top"]}' > "$HOME2/.config/rofi/hud-launcher.json"
+echo '{"mode":"hud"}' > "$HOME2/.config/rofi/launcher-mode.json"
+echo '/* user custom rasi */' > "$HOME2/.config/rofi/custom/my.rasi"
 
 printf 'n\n' | HOME="$HOME2" PATH="$MOCK2" WAYLAND_DISPLAY="" /usr/bin/bash "$REPO_ROOT/install.sh" >/dev/null 2>&1
 BAK_COUNT="$(find "$HOME2" -maxdepth 1 -type d -name '.config-backup-*' | wc -l)"
 [[ "$BAK_COUNT" -ge 2 ]] || { echo "FAIL 3: expected unique backup dirs on repeated install (got $BAK_COUNT)"; exit 1; }
 grep -q '"custom"' "$HOME2/.config/theme-hub/state.json" || { echo "FAIL 3: state.json not preserved"; exit 1; }
 grep -q '"WallpaperTheme"' "$HOME2/.config/theme-hub/themes/99-wallpaper.json" || { echo "FAIL 3: 99-wallpaper.json not preserved"; exit 1; }
+grep -q '"firefox.desktop"' "$HOME2/.config/rofi/top-apps.json" || { echo "FAIL 3: rofi/top-apps.json not preserved"; exit 1; }
+grep -q '"tabs"' "$HOME2/.config/rofi/hud-launcher.json" || { echo "FAIL 3: rofi/hud-launcher.json not preserved"; exit 1; }
+grep -q '"mode":"hud"' "$HOME2/.config/rofi/launcher-mode.json" || { echo "FAIL 3: rofi/launcher-mode.json not preserved"; exit 1; }
+grep -q 'user custom rasi' "$HOME2/.config/rofi/custom/my.rasi" || { echo "FAIL 3: rofi/custom/my.rasi not preserved"; exit 1; }
 LATEST_BAK="$(find "$HOME2" -maxdepth 1 -type d -name '.config-backup-*' | sort | tail -n1)"
 [[ "$(cat "$LATEST_BAK/niri/custom-user.kdl")" == "OLD_NIRI_CFG" ]] || { echo "FAIL 3: custom-user.kdl not in backup"; exit 1; }
 # Verify backup restoration works cleanly
 cp -a "$LATEST_BAK"/. "$HOME2/.config/"
 [[ "$(cat "$HOME2/.config/niri/custom-user.kdl")" == "OLD_NIRI_CFG" ]] || { echo "FAIL 3: backup restoration failed"; exit 1; }
-echo "PASS 3: repeated install created unique backups, preserved state/99-wallpaper.json, and restored cleanly"
+echo "PASS 3: repeated install created unique backups, preserved state/99-wallpaper.json/rofi, and restored cleanly"
 
 # 4. Failed compilation handling (gcc fails during build.sh)
 cat > "$MOCK2/gcc" <<'SH'

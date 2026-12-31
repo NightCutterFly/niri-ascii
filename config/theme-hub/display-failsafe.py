@@ -166,26 +166,53 @@ def sync_primary_on_hotplug(outputs: dict) -> None:
             pass
 
 
-def check_and_recover(dry_run: bool = False) -> tuple[bool, str]:
-    """Проверяет подключённые экраны. Если все выключены — включает встроенный/первый."""
+def _outputs_signature(outputs: dict) -> tuple:
+    """Сигнатура топологии и состояния мониторов для пропуска лишних вызовов bar-fit/xrandr."""
+    items = []
+    for name in sorted(outputs.keys()):
+        info = outputs.get(name) or {}
+        if not isinstance(info, dict):
+            continue
+        log = info.get("logical") or {}
+        if not isinstance(log, dict):
+            log = {}
+        items.append((
+            name,
+            is_output_enabled(info),
+            log.get("x"),
+            log.get("y"),
+            log.get("width"),
+            log.get("height"),
+            log.get("scale"),
+            info.get("model"),
+        ))
+    return tuple(items)
+
+
+def check_and_recover_with_sig(
+    dry_run: bool = False,
+    last_sig: tuple | None = None,
+) -> tuple[bool, str, tuple | None]:
+    """Проверяет подключённые экраны и возвращает (recovered, msg, current_sig)."""
     outputs = get_niri_outputs()
     if outputs is None:
-        return False, "niri-unavailable"
+        return False, "niri-unavailable", last_sig
     if not outputs:
-        return False, "no-outputs"
+        return False, "no-outputs", last_sig
 
+    cur_sig = _outputs_signature(outputs)
     enabled = [name for name, info in outputs.items() if is_output_enabled(info)]
     if enabled:
-        if not dry_run:
+        if not dry_run and cur_sig != last_sig:
             sync_primary_on_hotplug(outputs)
-        return False, f"ok ({', '.join(sorted(enabled))})"
+        return False, f"ok ({', '.join(sorted(enabled))})", cur_sig
 
     target = pick_fallback_output(outputs)
     if not target:
-        return False, "no-target"
+        return False, "no-target", cur_sig
 
     if dry_run:
-        return True, f"would-enable {target}"
+        return True, f"would-enable {target}", cur_sig
 
     # 1. Мгновенно включаем матрицу через Niri IPC
     subprocess.run(["niri", "msg", "output", target, "on"], capture_output=True, timeout=2.5)
@@ -196,7 +223,13 @@ def check_and_recover(dry_run: bool = False) -> tuple[bool, str]:
         "Авто-восстановление дисплея",
         f"Все подключённые экраны были отключены — включён {target}.",
     )
-    return True, f"recovered {target}"
+    return True, f"recovered {target}", None
+
+
+def check_and_recover(dry_run: bool = False) -> tuple[bool, str]:
+    """Проверяет подключённые экраны. Если все выключены — включает встроенный/первый."""
+    recovered, msg, _sig = check_and_recover_with_sig(dry_run=dry_run, last_sig=None)
+    return recovered, msg
 
 
 def watch_loop() -> int:
@@ -207,11 +240,12 @@ def watch_loop() -> int:
     except OSError:
         return 0
 
+    last_sig: tuple | None = None
     # Проверка сразу при старте Niri (плюс повтор через 1.5с после подгрузки settings.kdl)
     for delay in (0.0, 0.8, 1.5):
         if delay:
             time.sleep(delay)
-        check_and_recover()
+        _rec, _msg, last_sig = check_and_recover_with_sig(last_sig=last_sig)
 
     # Подписываемся на event-stream Niri (нулевая нагрузка на CPU в простое)
     while True:
@@ -234,7 +268,7 @@ def watch_loop() -> int:
                     now = time.monotonic()
                     if now - last_check >= 0.35:
                         last_check = now
-                        check_and_recover()
+                        _rec, _msg, last_sig = check_and_recover_with_sig(last_sig=last_sig)
         except Exception:
             pass
         finally:

@@ -15,16 +15,38 @@ EWW_YUCK = REPO_ROOT / "config" / "eww" / "eww.yuck"
 
 def _load_hud():
     import types
-    if "gi.repository" in sys.modules and not hasattr(sys.modules["gi.repository"], "GObject"):
-        sys.modules["gi.repository"].GObject = type("_StubGObject", (), {})()
-    elif "gi" not in sys.modules:
+    _need_stub = False
+    try:
+        import gi  # noqa: F401
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: F401
+    except (ImportError, ValueError, AttributeError):
+        _need_stub = True
+
+    if _need_stub:
+        class _StubObj:
+            def __init__(self, *args, **kwargs):
+                pass
+
+        class _StubNS:
+            PreferencesPage = object
+            Window = object
+            Dialog = object
+
+            def __getattr__(self, name: str):
+                return 0 if name.startswith("KEY_") else _StubObj
+
         gi_mod = types.ModuleType("gi")
         gi_mod.require_version = lambda *_a, **_kw: None
         repo_mod = types.ModuleType("gi.repository")
-        for ns in ("Adw", "Gdk", "Gio", "GLib", "GObject", "Gtk"):
-            setattr(repo_mod, ns, type(f"_Stub{ns}", (), {"__getattr__": lambda _s, _n: type("_O", (), {})})())
+        for ns in ("Adw", "Gdk", "Gio", "GLib", "GObject", "Gtk", "Pango"):
+            setattr(repo_mod, ns, _StubNS())
+        gi_mod.repository = repo_mod
         sys.modules["gi"] = gi_mod
         sys.modules["gi.repository"] = repo_mod
+    elif "gi.repository" in sys.modules and not hasattr(sys.modules["gi.repository"], "GObject"):
+        sys.modules["gi.repository"].GObject = type("_StubGObject", (), {})()
     spec = importlib.util.spec_from_file_location("hud_launcher_mod", HUD_PATH)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)

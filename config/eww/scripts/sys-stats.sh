@@ -6,7 +6,8 @@
 # Всё читается напрямую из /proc и /sys — без сторонних утилит.
 set -u
 
-CACHE="$HOME/.cache/eww/cpu-load"
+CACHE_DIR="$HOME/.cache/eww"
+CACHE="$CACHE_DIR/cpu-load"
 
 # --- загрузка CPU: дельта между двумя снимками /proc/stat ---
 cpu_load() {
@@ -24,13 +25,13 @@ cpu_load() {
       pct=$(( 100 - (100 * didle / dt) ))
       (( pct < 0 )) && pct=0
       (( pct > 100 )) && pct=100
-      mkdir -p "$(dirname "$CACHE")" 2>/dev/null || true
+      [[ -d "$CACHE_DIR" ]] || mkdir -p "$CACHE_DIR" 2>/dev/null || true
       printf '%s %s\n' "$now" "$idle" > "$CACHE" 2>/dev/null || true
       echo "$pct"
       return
     fi
   fi
-  mkdir -p "$(dirname "$CACHE")" 2>/dev/null || true
+  [[ -d "$CACHE_DIR" ]] || mkdir -p "$CACHE_DIR" 2>/dev/null || true
   printf '%s %s\n' "$now" "$idle" > "$CACHE" 2>/dev/null || true
   echo 0
 }
@@ -126,12 +127,12 @@ if [[ "$mode" == "crt" || "$mode" == "cyber-glass" ]]; then
 
   to_block() {
     local v="${1//[^0-9]/}" idx
-    [[ -z "$v" ]] && { printf '▁'; return; }
+    [[ -z "$v" ]] && { REPLY='▁'; return; }
     (( v > 100 )) && v=100
     idx=$(( (v * 7 + 50) / 100 ))
     (( idx < 0 )) && idx=0
     (( idx > 7 )) && idx=7
-    printf '%s' "${BLOCKS[$idx]}"
+    REPLY="${BLOCKS[$idx]}"
   }
 
   c_hist="0 0 0 0"
@@ -150,13 +151,13 @@ if [[ "$mode" == "crt" || "$mode" == "cyber-glass" ]]; then
   while (( ${#c_arr[@]} > 4 )); do c_arr=("${c_arr[@]:1}"); done
   while (( ${#g_arr[@]} > 3 )); do g_arr=("${g_arr[@]:1}"); done
 
-  mkdir -p "$HOME/.cache/eww" 2>/dev/null || true
+  [[ -d "$CACHE_DIR" ]] || mkdir -p "$CACHE_DIR" 2>/dev/null || true
   printf '%s|%s\n' "${c_arr[*]}" "${g_arr[*]}" > "$SPARK_FILE" 2>/dev/null || true
 
   c_sp=""
-  for v in "${c_arr[@]}"; do c_sp+="$(to_block "$v")"; done
+  for v in "${c_arr[@]}"; do to_block "$v"; c_sp+="$REPLY"; done
   g_sp=""
-  for v in "${g_arr[@]}"; do g_sp+="$(to_block "$v")"; done
+  for v in "${g_arr[@]}"; do to_block "$v"; g_sp+="$REPLY"; done
 
   printf 'CPU %s %s%% %s° · %s %s %s · %sG\n' \
     "$c_sp" "$load" "$temp" "$gpu_tag" "$g_sp" "$gpu_load" "$ram_used"

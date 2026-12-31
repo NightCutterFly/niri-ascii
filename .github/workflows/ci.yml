@@ -41,6 +41,9 @@ jobs:
           python3 tests/test_gpu_backend_install.py
           python3 tests/test_battery_ctl.py
           python3 tests/test_backlight_ctl.py
+          python3 tests/test_primary_display.py
+          python3 tests/test_bar_and_launcher.py
+          python3 tests/test_hud_launcher.py
 
       - name: Build and run ascii_core clipping tests (ASan + UBSan)
         run: |
@@ -98,6 +101,13 @@ jobs:
             config/ascii-lock/install-login.sh \
             config/niri/swaync-ctl.sh \
             config/niri/screenshot-edit.sh \
+            config/eww/start.sh \
+            config/eww/scripts/eq-watch.sh \
+            config/eww/scripts/eww-watchdog.sh \
+            config/eww/scripts/watch.sh \
+            config/eww/scripts/mpris-watch.sh \
+            config/eww/scripts/sys-stats.sh \
+            config/rofi/launchers/type-7/launcher.sh \
             config/theme-hub/gpu-policy-helper.sh \
             config/theme-hub/install-gpu-policy.sh \
             config/theme-hub/install-vpn-helper.sh \

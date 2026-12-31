@@ -21,7 +21,7 @@ while true; do
   sync_now
   dbus-monitor --session \
     "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'" \
-    "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'" 2>/dev/null |
+    "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" 2>/dev/null |
   while IFS= read -r line; do
     case "$line" in
       *"org.mpris.MediaPlayer2.Player"*|*"org.mpris.MediaPlayer2."*)

@@ -22,6 +22,7 @@ import re
 import signal
 import socket
 import sys
+import time
 import uuid
 
 _RUNTIME_FALLBACK = str(Path.home() / ".cache")
@@ -571,7 +572,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         self.counts = top_apps.load_drun_counts()
         self.all_sorted = top_apps.unique_sorted_apps(self.apps)
         self._apps_sig = self._desktop_dirs_signature()
-        self._apps_checked_at = __import__("time").monotonic()
+        self._apps_checked_at = time.monotonic()
         self.ui = _load_ui_state()
         self.edit_mode = False
         self._syncing_controls = False
@@ -792,7 +793,7 @@ class HudLauncherWindow(Adw.ApplicationWindow):
         return tuple(sig)
 
     def prepare_show(self) -> None:
-        now = __import__("time").monotonic()
+        now = time.monotonic()
         sig = self._desktop_dirs_signature()
         changed = False
         if sig != self._apps_sig or (now - self._apps_checked_at) >= 60.0:

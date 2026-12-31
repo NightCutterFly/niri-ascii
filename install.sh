@@ -104,7 +104,7 @@ PACMAN_REQUIRED=(
 )
 
 PACMAN_OPTIONAL=(
-  greetd btop
+  greetd btop gtk4-layer-shell wl-mirror
   wlsunset hypridle hyprlock
   brightnessctl playerctl pamixer wireplumber pipewire-pulse pavucontrol
   wl-clipboard cliphist satty wf-recorder slurp grim
@@ -286,19 +286,27 @@ for d in niri eww rofi swaync kitty theme-hub ascii-lock hypr; do
     KEEP_TMP=""
     if [[ "$d" == "theme-hub" && -d "$HOME/.config/theme-hub" ]]; then
       KEEP_TMP="$(mktemp -d)"
-      for f in state.json system-state.json firewall-state.json wallpaper.json gamepad-calib.json gpu-state.json vpn-state.json welcome.json; do
+      for f in state.json system-state.json firewall-state.json wallpaper.json gamepad-calib.json gpu-state.json gpu-hw.json vpn-state.json welcome.json capture-state.json; do
         [[ -f "$HOME/.config/theme-hub/$f" ]] && cp -a "$HOME/.config/theme-hub/$f" "$KEEP_TMP/" || true
       done
       if [[ -f "$HOME/.config/theme-hub/themes/99-wallpaper.json" ]]; then
         mkdir -p "$KEEP_TMP/themes"
         cp -a "$HOME/.config/theme-hub/themes/99-wallpaper.json" "$KEEP_TMP/themes/" || true
       fi
+    elif [[ "$d" == "rofi" && -d "$HOME/.config/rofi" ]]; then
+      KEEP_TMP="$(mktemp -d)"
+      for f in top-apps.json hud-launcher.json launcher-mode.json; do
+        [[ -f "$HOME/.config/rofi/$f" ]] && cp -a "$HOME/.config/rofi/$f" "$KEEP_TMP/" || true
+      done
+      if [[ -d "$HOME/.config/rofi/custom" ]]; then
+        cp -a "$HOME/.config/rofi/custom" "$KEEP_TMP/custom" || true
+      fi
     fi
     MODIFIED_CONFIG_DIRS+=("$d")
     rm -rf "$HOME/.config/$d"
     cp -a "$REPO_DIR/config/$d" "$HOME/.config/$d"
     if [[ -n "$KEEP_TMP" ]]; then
-      cp -a "$KEEP_TMP"/. "$HOME/.config/theme-hub/" 2>/dev/null || true
+      cp -a "$KEEP_TMP"/. "$HOME/.config/$d/" 2>/dev/null || true
       rm -rf "$KEEP_TMP"
       KEEP_TMP=""
     fi

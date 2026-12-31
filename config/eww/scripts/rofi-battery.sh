@@ -79,7 +79,7 @@ STATS="$HOME/.config/eww/scripts/power-stats.py"
 
 # --- Состояние дискретной Geforce (dGPU) ---
 gpu_info() {
-  local d st st_r line pw lim
+  local d st line pw lim
   for d in /sys/bus/pci/devices/*; do
     [[ "$(cat "$d/vendor" 2>/dev/null)" == "0x10de" ]] || continue
     st="$(cat "$d/power/runtime_status" 2>/dev/null)"
@@ -116,7 +116,7 @@ gpu_info() {
 # От сети счётчик всей системы лёгким способом недоступен без root (RAPL energy
 # закрыт), поэтому показываем крупнейшие потребители по отдельности.
 system_draw_info() {
-  local st now gpu_id gpu pw
+  local st now
   st="$(cat "$battery/status" 2>/dev/null)"
   if [[ "$st" == "Discharging" ]]; then
     now="$(cat "$battery/power_now" 2>/dev/null || true)"

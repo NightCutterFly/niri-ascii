@@ -67,10 +67,10 @@ scanning() {
 
 # --- подключение/отключение: действие в фоне, ожидание короткое ---
 bt_action() {
-  local mac="$1" action="$2" log="$BT_LOG" i
+  local mac="$1" action="$2" log="$BT_LOG"
   setsid -f bash -c 'bluetoothctl --timeout 12 "$1" "$2" >"$3" 2>&1' \
     _ "$action" "$mac" "$log" </dev/null >/dev/null 2>&1
-  for i in $(seq 1 16); do
+  for _ in $(seq 1 16); do
     sleep 0.5
     if [[ "$action" == connect ]]; then
       bluetoothctl devices Connected 2>/dev/null \
@@ -85,10 +85,10 @@ bt_action() {
 
 # --- сопряжение с новым устройством ---
 bt_pair() {
-  local mac="$1" i
+  local mac="$1"
   setsid -f bash -c 'bluetoothctl --agent NoInputNoOutput --timeout 12 pair "$1" >"$2" 2>&1' \
     _ "$mac" "$BT_LOG" </dev/null >/dev/null 2>&1
-  for i in $(seq 1 12); do
+  for _ in $(seq 1 12); do
     sleep 0.5
     bluetoothctl devices Paired 2>/dev/null | grep -qi "${mac,,}" && return 0
   done
